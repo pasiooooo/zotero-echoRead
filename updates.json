@@ -5,7 +5,7 @@
         {
           "version": "1.5.1",
           "update_link": "https://github.com/pasiooooo/zotero-echoRead/releases/download/v1.5.1/Zotero-EchoRead-1.5.1.xpi",
-          "update_hash": "sha256:d414af83d963abd7e85106ac6a4a75c3ef799ddf0cc11f3cd2b726ee9e98d35f",
+          "update_hash": "sha256:814f3d03309c83d74922bded765a9c8c6a1993afa9a65c5201aba1a21c55d424",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0.7",

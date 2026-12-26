@@ -14,9 +14,9 @@
     }
   },
   "icons": {
-    "32": "content/icons/icon.png",
-    "48": "content/icons/icon.png",
-    "96": "content/icons/icon.png",
-    "128": "content/icons/icon.png"
+    "32": "content/icon.svg",
+    "48": "content/icon.svg",
+    "96": "content/icon.svg",
+    "128": "content/icon.svg"
   }
 }

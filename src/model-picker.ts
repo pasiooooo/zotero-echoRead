@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { html } from "./ui";
+import { preferenceLabels, type Caption } from "./preferences-language";
 
-export function createModelPicker(win: Window, value: string, inputId: string, catalogId: string, onSelect: () => void) {
+export function createModelPicker(win: Window, value: string, inputId: string, catalogId: string, onSelect: () => void, labels = preferenceLabels()) {
   const doc = win.document, element = html(doc, "div"), input = html(doc, "input"), catalog = html(doc, "div");
   element.className = "l4r-model-input";
   input.id = inputId; input.type = "text"; input.value = value; input.autocomplete = "off"; input.readOnly = true;
-  input.placeholder = "单击选择模型，双击编辑"; input.title = "单击选择模型，双击或按 F2 手动编辑";
-  input.setAttribute("aria-label", inputId.includes("speech") ? "语音模型" : "翻译模型");
+  // Zotero styles read-only text as unavailable. This combobox still accepts clicks and F2.
+  input.setAttribute("no-native", "true");
+  const aria: Caption = inputId.includes("speech") ? ["语音模型", "Speech model"] : ["翻译模型", "Translation model"];
+  labels.bind(input, { aria, placeholder: ["单击选择模型，双击编辑", "Click to choose, double-click to edit"],
+    title: ["单击选择模型，双击或按 F2 手动编辑", "Click to choose a model. Double-click or press F2 to type."] });
   input.setAttribute("role", "combobox"); input.setAttribute("aria-haspopup", "listbox");
   input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", catalogId); input.setAttribute("aria-autocomplete", "none");
   catalog.id = catalogId; catalog.className = "l4r-model-list"; catalog.hidden = true;
-  catalog.setAttribute("role", "listbox"); catalog.setAttribute("aria-label", inputId.includes("speech") ? "语音模型" : "翻译模型");
+  catalog.setAttribute("role", "listbox"); labels.bind(catalog, { aria });
   element.append(input, catalog);
-  let models: string[] = [], options: HTMLButtonElement[] = [], active = -1, loading = false, error = "", editing = false, editStart = "", disposed = false;
+  let models: string[] = [], options: HTMLButtonElement[] = [], active = -1, loading = false, error: Caption = "", editing = false, editStart = "", disposed = false;
   const closePopup = () => {
     catalog.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant");
   };
@@ -70,7 +74,9 @@ export function createModelPicker(win: Window, value: string, inputId: string, c
     });
     if (!models.length || loading || error) {
       const note = html(doc, "div"); note.className = "l4r-model-list-note"; note.setAttribute("role", "status");
-      note.textContent = loading ? "正在获取模型…" : error || "暂无可用模型，双击模型框手动输入"; catalog.append(note);
+      labels.bind(note, { text: loading ? ["正在获取模型…", "Loading models…"] :
+        error || ["暂无可用模型，双击模型框手动输入", "No models available. Double-click to enter a model."] });
+      catalog.append(note);
     }
     const selected = models.indexOf(input.value), remembered = previous ? models.indexOf(previous) : -1;
     fitPopup(); markActive(remembered >= 0 ? remembered : selected >= 0 ? selected : models.length ? 0 : -1);
@@ -128,7 +134,7 @@ export function createModelPicker(win: Window, value: string, inputId: string, c
       models = [...new Set(values.filter(model => typeof model === "string" && model.trim()).map(model => model.trim()))]; error = ""; draw();
     },
     setLoading(value: boolean) { loading = value; input.setAttribute("aria-busy", String(loading)); catalog.setAttribute("aria-busy", String(loading)); draw(); },
-    setError(message: string) { error = message; draw(); },
+    setError(message: Caption) { error = message; draw(); },
     close,
     dispose() {
       if (disposed) return; disposed = true; editing = false; input.readOnly = true; closePopup();

@@ -22,9 +22,14 @@ describe("installable independent add-on", () => {
     expect(manifest.applications.zotero).toMatchObject({ id: "listening4reading@local", strict_min_version: "10.0.7", strict_max_version: "11.*" });
     expect(manifest.applications.zotero.update_url).toBe("https://raw.githubusercontent.com/pasiooooo/zotero-echoRead/main/updates.json");
     expect(zip.getEntries().map((e: { entryName: string }) => e.entryName).sort()).toEqual([
-      "LICENSE", "THIRD_PARTY.md", "bootstrap.js", "content/icons/icon.png", "content/main.js",
-      "content/preferences.js", "content/preferences.xhtml", "manifest.json"
+      "LICENSE", "THIRD_PARTY.md", "bootstrap.js", "content/icon.svg", "content/main.js",
+      "content/preferences.css", "content/preferences.js", "content/preferences.xhtml", "manifest.json"
     ]);
+    expect(Object.values(manifest.icons)).toEqual(Array(4).fill("content/icon.svg"));
+    const icon = zip.readAsText("content/icon.svg");
+    expect(icon).toContain('viewBox="0 0 48 48"');
+    expect(icon).not.toMatch(/<script|<image|<foreignObject|href=/iu);
+    expect(zip.readAsText("content/preferences.css")).toContain(".l4r-settings");
     const feed = JSON.parse(readFileSync("updates.json", "utf8"));
     const xpi = `Zotero-EchoRead-${version}.xpi`;
     expect(feed).toEqual({ addons: { "listening4reading@local": { updates: [{

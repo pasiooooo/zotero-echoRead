@@ -8,10 +8,11 @@
 
 ### Changed
 
+- 更新书本声波图标和设置页，使用分组列表、分段标签和开关。设置可跟随 Zotero 或切换中英文，服务发送范围移到阅读页顶部，快捷键输入框允许 Tab 移出。
 - 支持 Zotero 10.0.7 至 11.x，改进设置面板加载、凭据读取和 PDF 阅读器交互。
 - 修正部分划词发音失败、长错误提示挤占单词标题的问题。选择简体中文为目标语言时，对译文和释义中的常见繁体字词做转换。
 - 公开版使用 GitHub 更新清单。旧安装包使用占位地址，请先手动安装一次新版 XPI。插件 ID 保持不变。
-- Adds Zotero 11 support, improves settings and selection playback, and normalizes common Traditional forms for Simplified Chinese output. Install this XPI once by hand to switch to the new update feed.
+- Introduces a new icon and grouped settings in English and Simplified Chinese. Adds Zotero 11 support, improves settings and selection playback, and normalizes common Traditional forms for Simplified Chinese output. Install this XPI once by hand to switch to the new update feed.
 
 ## [1.5.0] - 2026-12-22
 

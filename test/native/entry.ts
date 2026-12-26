@@ -1139,9 +1139,27 @@ export async function startup(): Promise<void> {
     const speechName = settingsDoc.querySelector("#l4r-speech-name") as HTMLInputElement;
     const translationName = settingsDoc.querySelector("#l4r-translation-name") as HTMLInputElement;
     report.profileNamesOutsideAdvanced = !!speechName && !!translationName && !speechName.closest("details") && !translationName.closest("details");
+    const settingsRoot = settingsDoc.querySelector(".l4r-settings") as HTMLElement;
+    const pageIcon = settingsDoc.querySelector(".l4r-heading img") as HTMLImageElement;
+    const liveTitles = [...settingsDoc.querySelectorAll("#l4r-preferences h1")].filter((el: Element) => el.getBoundingClientRect().height > 0);
+    report.settingsLayout = liveTitles.length === 1 && pageIcon.getBoundingClientRect().width === 40
+      && settingsRoot.scrollWidth <= settingsRoot.clientWidth + 1
+      && settingsRoot.querySelectorAll('input[role="switch"]').length === 5;
+    const settingsLanguage = settingsDoc.querySelector("#l4r-settings-language") as HTMLSelectElement;
+    const originalLocale = settingsLanguage.value;
+    const setLocale = (value: string) => {
+      settingsLanguage.value = value;
+      settingsLanguage.dispatchEvent(new preferences.Event("change", Cu.cloneInto({ bubbles: true }, preferences)));
+    };
     const originalName = speechName.value;
     speechName.value = originalName + " renamed"; speechName.dispatchEvent(new preferences.Event("input", Cu.cloneInto({ bubbles: true }, preferences)));
     report.saveEnabledOnEdit = !saveControl.disabled && settingsDoc.querySelector("#l4r-speech-profile")?.selectedOptions[0]?.textContent === speechName.value;
+    setLocale("en-US");
+    const english = settingsRoot.lang === "en-US" && saveControl.textContent === "Save" && settingsDoc.querySelector("#l4r-tab-0")?.textContent === "Speech";
+    setLocale("zh-CN");
+    report.settingsLanguagePreview = english && settingsRoot.lang === "zh-CN" && saveControl.textContent === "保存"
+      && speechName === settingsDoc.querySelector("#l4r-speech-name") && speechName.value === originalName + " renamed";
+    setLocale(originalLocale);
     speechName.value = originalName; speechName.dispatchEvent(new preferences.Event("input", Cu.cloneInto({ bubbles: true }, preferences)));
     report.saveDisabledAfterUndo = saveControl.disabled;
     singlePointerClick(settingsDoc.querySelector('[data-action="refresh-speech-models"]'));
@@ -1205,12 +1223,13 @@ export async function startup(): Promise<void> {
     glossMode.value = "phrase"; glossMode.dispatchEvent(new preferences.Event("change", Cu.cloneInto({ bubbles: true }, preferences)));
     report.phraseModeMarksDirty = !saveControl.disabled;
     await chooseNativeModel(translationModel, translationModels, "fast-translation");
-    report.pluginIconLoaded = !!settingsDoc.querySelector('.l4r-heading img')?.complete && settingsDoc.querySelector('.l4r-heading img')?.naturalWidth > 0;
+    report.pluginIconLoaded = !!settingsDoc.querySelector('.l4r-heading img')?.complete && settingsDoc.querySelector('.l4r-heading img')?.naturalWidth > 0
+      && settingsDoc.querySelector('.l4r-heading img')?.src.endsWith("/content/icon.svg");
     const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
     const addon = await AddonManager.getAddonByID("listening4reading@local");
     report.addonVersion = addon?.version;
     report.pluginBrandingVisible = addon?.name === "Zotero EchoRead" && addon?.version === Services.prefs.getStringPref("extensions.listening4reading.sandboxExpectedVersion")
-      && settingsDoc.querySelector(".l4r-heading h2")?.textContent === "Zotero EchoRead";
+      && settingsDoc.querySelector(".l4r-heading h1")?.textContent === "Zotero EchoRead";
     report.pluginAuthorVisible = addon?.creator?.name === "pasiooooo";
     report.pluginRepositoryVisible = addon?.homepageURL === "https://github.com/pasiooooo/zotero-echoRead";
     singlePointerClick(settingsDoc.querySelector("#l4r-tab-0"));
@@ -1219,11 +1238,11 @@ export async function startup(): Promise<void> {
     report.libraryLanguagesDiscovered = true;
     preferences.document.querySelector('select[data-language="en"]').value = "test-official-voice";
     preferences.document.querySelector('select[data-language="zh"]').value = "test-own-voice";
-    const copy = [...preferences.document.querySelectorAll("button")].find((b: any) => b.title === "复制配置但不复制密钥") as HTMLButtonElement;
+    const copy = settingsDoc.querySelector("#l4r-panel-0 button[data-icon=copy]") as HTMLButtonElement;
     copy.click(); await Zotero.Promise.delay(50);
     const toggleShortcut = preferences.document.querySelector('input[data-action="toggle"]') as HTMLInputElement;
     toggleShortcut.dispatchEvent(new preferences.KeyboardEvent("keydown", Cu.cloneInto({ key: "q", altKey: true, bubbles: true, cancelable: true }, preferences)));
-    const save = [...preferences.document.querySelectorAll("button")].find((b: any) => b.textContent === "保存") as HTMLButtonElement;
+    const save = settingsDoc.querySelector("#l4r-save") as HTMLButtonElement;
     save.click();
     const savedUntil = Date.now() + 3_000; let persisted = await loadConfig();
     while (persisted.speechProfiles.length !== 2 && Date.now() < savedUntil) { await Zotero.Promise.delay(25); persisted = await loadConfig(); }
@@ -1330,7 +1349,7 @@ export async function startup(): Promise<void> {
       && report.dynamicSplitCtrlClick && report.dynamicSplitEscape && report.splitCloseRestoresPrimary
       && report.saveInitiallyDisabled && report.noSaveExplanation && report.profileNamesOutsideAdvanced && report.saveEnabledOnEdit && report.saveDisabledAfterUndo
       && report.catalogRefreshKeepsClean && report.speechNativeModelSelection && report.translationNativeModelSelection && report.modelsUndoRestoresClean
-      && report.pluginIconLoaded && report.saveDisabledAfterSuccess
+      && report.settingsLayout && report.settingsLanguagePreview && report.pluginIconLoaded && report.saveDisabledAfterSuccess
       && report.nativeTranslationTargetLanguage && report.translationLanguageFieldsVisible && report.translationLanguageEditMarksDirty && report.translationLanguageUndoRestoresClean
       && report.translationLanguagesSaved && report.excludedLanguageKeepsSpeech && report.excludedLanguageSkipsAllAnalysis && report.excludedLanguageHidesTranslations
       && report.excludedLanguageKeepsGlobalSetting && report.languageOverrideRestoresTranslation && report.pluginAuthorVisible && report.pluginRepositoryVisible

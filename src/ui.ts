@@ -4,9 +4,9 @@ import type { ScreenRect, ZoteroAdapter } from "./zotero-adapter";
 
 const darkPalette = "--l4r-ink:#f1f2f4;--l4r-muted:#b2b7c0;--l4r-button:#34363b;--l4r-field:#282a2e;--l4r-border:#62666f;--l4r-rule:#45484f;--l4r-paper:rgba(34,36,40,.96);--l4r-glass:rgba(34,36,40,.91);--l4r-accent:#93c4ff;--l4r-selected:#34475d;--l4r-warning-ink:#efc27d;color-scheme:dark";
 export const CSS = `
-.l4r-controls,.l4r-settings,.l4r-layer{--l4r-ink:#24262b;--l4r-muted:#626770;--l4r-button:#f0f1f3;--l4r-field:#fff;--l4r-border:#c6c9d0;--l4r-rule:#e1e3e7;--l4r-paper:rgba(255,255,255,.96);--l4r-glass:rgba(255,255,255,.88);--l4r-accent:#1767ba;--l4r-selected:#e6effa;--l4r-warning-ink:#936016;color:var(--l4r-ink);color-scheme:light}
+.l4r-controls,.l4r-layer{--l4r-ink:#24262b;--l4r-muted:#626770;--l4r-button:#f0f1f3;--l4r-field:#fff;--l4r-border:#c6c9d0;--l4r-rule:#e1e3e7;--l4r-paper:rgba(255,255,255,.96);--l4r-glass:rgba(255,255,255,.88);--l4r-accent:#1767ba;--l4r-selected:#e6effa;--l4r-warning-ink:#936016;color:var(--l4r-ink);color-scheme:light}
 .l4r-controls{display:inline-flex;align-items:center;gap:2px;margin-inline:5px;font:inherit;min-width:0;max-width:min(470px,calc(100vw - 160px));overflow-x:auto;scrollbar-width:thin}
-.l4r-controls button,.l4r-controls select,.l4r-settings button,.l4r-settings input,.l4r-settings select{box-sizing:border-box;background:var(--l4r-button);color:var(--l4r-ink);border:1px solid var(--l4r-border);border-radius:5px;font:inherit}
+.l4r-controls button,.l4r-controls select{box-sizing:border-box;background:var(--l4r-button);color:var(--l4r-ink);border:1px solid var(--l4r-border);border-radius:5px;font:inherit}
 .l4r-controls button,.l4r-controls select{flex:0 0 auto;font-size:12px;height:28px;min-width:28px;padding:3px 5px;cursor:pointer;white-space:nowrap}
 .l4r-controls button{border-color:transparent;display:inline-flex;align-items:center;justify-content:center}
 .l4r-controls button[aria-pressed=true]{background:var(--l4r-selected);color:var(--l4r-accent)}
@@ -17,11 +17,10 @@ export const CSS = `
 .l4r-icon-select:hover{background:var(--l4r-selected)}.l4r-icon-select:has(select:focus-visible){outline:2px solid var(--l4r-accent);outline-offset:-2px}
 .l4r-icon-select:has(select:disabled){opacity:.45;cursor:default}
 .l4r-icon{width:16px;height:16px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-.l4r-controls button:hover,.l4r-settings button:hover{background:var(--l4r-selected)}
+.l4r-controls button:hover{background:var(--l4r-selected)}
 .l4r-controls,.l4r-controls *{-moz-window-dragging:no-drag}
 .l4r-controls :focus-visible{outline:2px solid var(--l4r-accent);outline-offset:-2px}
-.l4r-settings :focus-visible{outline:2px solid var(--l4r-accent);outline-offset:2px}
-.l4r-controls :disabled,.l4r-settings :disabled{opacity:.5;cursor:default}
+.l4r-controls :disabled{opacity:.5;cursor:default}
 .l4r-status:not(:empty){min-width:60px}
 .l4r-status{flex:0 0 auto;max-width:96px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px;color:var(--l4r-muted);font-variant-numeric:tabular-nums}
 .l4r-controls.l4r-controls-stacked{position:absolute;top:100%;inset-inline-end:calc(var(--toolbar-placeholder-width,0px) + 4px);z-index:1;box-sizing:border-box;width:max-content;max-width:calc(100% - 16px);height:36px;margin:0;padding:0 4px;justify-content:flex-end;background:var(--material-toolbar,var(--l4r-paper));border:var(--material-panedivider,1px solid var(--l4r-rule));border-top:0;border-radius:0 0 8px 8px;box-shadow:0 4px 10px #0000001f}
@@ -29,65 +28,14 @@ export const CSS = `
 .l4r-highlight{position:fixed;background:rgba(29,117,181,.10);border-radius:2px;pointer-events:none}
 .l4r-highlight-word{background:rgba(29,117,181,.24);border-bottom:2px solid var(--l4r-accent);box-sizing:border-box}
 .l4r-card{position:fixed;box-sizing:border-box;width:min(440px,calc(100vw - 24px));padding:10px 14px;background:var(--l4r-paper);color:var(--l4r-ink);border:1px solid var(--l4r-border);border-radius:9px;box-shadow:0 5px 20px #0002;pointer-events:auto;font-size:14px;line-height:1.65;max-height:45vh;overflow:auto;scrollbar-width:thin}
-.l4r-layer[hidden],.l4r-card[hidden],.l4r-word-gloss[hidden],.l4r-settings [hidden]{display:none!important}
+.l4r-layer[hidden],.l4r-card[hidden],.l4r-word-gloss[hidden]{display:none!important}
 .l4r-translation{white-space:pre-wrap;overflow-wrap:anywhere}
 .l4r-word-gloss{position:fixed;box-sizing:border-box;max-width:min(260px,calc(100vw - 16px));max-height:25vh;overflow:hidden;margin:0;padding:4px 8px;border:1px solid var(--l4r-border);border-radius:6px;background:var(--l4r-paper);color:var(--l4r-ink);box-shadow:0 3px 12px #0002;pointer-events:none;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 @supports(backdrop-filter:blur(12px)){.l4r-card,.l4r-word-gloss{background:var(--l4r-glass);backdrop-filter:blur(12px)}}
-.l4r-settings{font:inherit;font-size:13px;box-sizing:border-box;width:100%;max-width:680px;padding:4px 2px 0}
-.l4r-settings h2{font-size:18px;font-weight:600;margin:0 0 16px;line-height:1.4}
-.l4r-settings h3{font-size:13px;font-weight:600;margin:0 0 10px}
-.l4r-settings p{font-size:12px;line-height:1.6;margin:8px 0;color:var(--l4r-muted)}
-.l4r-settings .l4r-tabs{display:flex;gap:22px;border-bottom:1px solid var(--l4r-rule);margin-bottom:18px}
-.l4r-settings .l4r-tabs button{border:0;border-radius:0;background:transparent;padding:0 2px 10px;position:relative;color:var(--l4r-muted)}
-.l4r-settings .l4r-tabs button[aria-selected=true]{color:var(--l4r-accent);font-weight:600;box-shadow:inset 0 -2px var(--l4r-accent)}
-.l4r-settings label{display:block;font-size:12px;min-width:0}
-.l4r-settings .l4r-fields{display:grid;gap:12px;margin-top:16px}
-.l4r-settings input:not([type=checkbox]),.l4r-settings select{display:block;width:100%;height:32px;margin-top:5px;padding:5px 8px;background:var(--l4r-field);font-size:12px;min-width:0}
-.l4r-settings input::placeholder{color:var(--l4r-muted);opacity:1}
-.l4r-settings .l4r-profile-row{display:flex;align-items:flex-end;gap:5px}
-.l4r-profile-row>label{flex:1}.l4r-profile-row>div{display:flex;gap:3px;padding-bottom:1px}
-.l4r-settings button{font:inherit;font-size:12px;padding:6px 11px;cursor:pointer;white-space:nowrap}
-.l4r-settings .l4r-icon-button{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:5px;background:transparent;border-color:transparent}
-.l4r-settings .l4r-subheading{display:flex;align-items:center;justify-content:space-between;margin:20px 0 8px;border-top:1px solid var(--l4r-rule);padding-top:16px}
-.l4r-settings .l4r-fields>.l4r-subheading{margin:4px 0 0;padding-top:13px}
-.l4r-subheading h3{margin:0}.l4r-settings .l4r-voice-row{display:flex;align-items:flex-end;gap:4px;margin:9px 0}
-.l4r-voice-row>label{flex:1;display:flex;align-items:center;gap:14px}.l4r-voice-row select{flex:1;margin:0;width:0}.l4r-language-name{width:74px;flex:none;color:var(--l4r-muted)}
-.l4r-settings .l4r-check{display:flex;gap:8px;align-items:flex-start;line-height:1.6;margin:12px 0;cursor:pointer}
-.l4r-check input{flex:none;margin:3px 0 0;accent-color:var(--l4r-accent)}
-.l4r-settings .l4r-fields>.l4r-check{margin:0}
-.l4r-settings .l4r-voice-row:first-child{margin-top:0}.l4r-settings .l4r-voice-row:last-child{margin-bottom:0}
-.l4r-settings details{border-top:1px solid var(--l4r-rule);margin-top:18px;padding-top:13px}
-.l4r-settings .l4r-fields>details{margin-top:2px}
-.l4r-settings details:not([open])>.l4r-details-body{display:none}
-.l4r-settings summary{font-size:12px;color:var(--l4r-muted);cursor:pointer;line-height:1.8;list-style-position:inside}
-.l4r-settings .l4r-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.l4r-settings .l4r-model-row{display:flex;align-items:flex-end;gap:5px}.l4r-model-row>.l4r-model-field{flex:1;min-width:0}
-.l4r-model-input{position:relative;display:flex;align-items:center;gap:0;min-width:0;margin-top:5px;border:1px solid var(--l4r-border);border-radius:5px;background:var(--l4r-field)}
-.l4r-settings .l4r-model-input>input{margin:0;border:0;background:transparent;flex:1;width:0;cursor:text}.l4r-settings .l4r-model-input>input[readonly]{cursor:pointer}
-.l4r-settings .l4r-model-input>input:focus-visible{outline-offset:0}
-.l4r-model-input:focus-within{border-color:var(--l4r-accent)}
-.l4r-model-list{position:absolute;z-index:100;top:calc(100% + 4px);left:0;right:0;max-height:240px;overflow:auto;box-sizing:border-box;padding:4px;border:1px solid var(--l4r-border);border-radius:6px;background:var(--l4r-field);box-shadow:0 5px 16px #0002;scrollbar-width:thin}
-.l4r-model-list[data-side=above]{top:auto;bottom:calc(100% + 4px)}
-.l4r-settings .l4r-model-list>.l4r-model-option{display:block;width:100%;padding:6px 8px;border:0;border-radius:3px;background:transparent;text-align:start;white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:1.5}
-.l4r-settings .l4r-model-list>.l4r-model-option[data-active=true]{background:var(--l4r-selected)}
-.l4r-settings .l4r-model-list>.l4r-model-option[aria-selected=true]{color:var(--l4r-accent);font-weight:600}
-.l4r-model-list-note{padding:7px 8px;color:var(--l4r-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-.l4r-settings .l4r-profile-name{margin-bottom:12px}.l4r-settings .l4r-heading{display:flex;align-items:center;gap:9px;margin-bottom:16px}.l4r-heading img{width:28px;height:28px}.l4r-settings .l4r-heading h2{margin:0}
-.l4r-settings .l4r-shortcuts{display:grid;grid-template-columns:minmax(150px,1fr) 120px;gap:10px 16px;align-items:center;margin:14px 0}
-.l4r-shortcuts input{margin:0!important;text-align:center;font-variant-numeric:tabular-nums;cursor:pointer}
-.l4r-settings .l4r-maintenance{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.l4r-settings .l4r-notice{font-size:11px;line-height:1.6;color:var(--l4r-muted)}
-.l4r-settings footer{display:flex;align-items:center;gap:12px;border-top:1px solid var(--l4r-rule);margin-top:20px;padding:12px 0 0;background:transparent}
-.l4r-settings footer p{flex:1;margin:0}.l4r-settings .l4r-primary{background:#1767ba;border-color:#1767ba;color:#fff;min-width:70px}
-.l4r-settings .l4r-primary:hover{filter:brightness(1.08);background:#1767ba}
-.l4r-settings .l4r-primary:disabled{background:var(--l4r-button);border-color:var(--l4r-border);color:var(--l4r-muted);opacity:1;filter:none}
-.l4r-settings footer{justify-content:flex-end}
-.l4r-settings .l4r-settings-message{white-space:pre-wrap;color:var(--l4r-ink)}.l4r-settings-message:empty{display:none}
-@media(max-width:420px){.l4r-settings .l4r-grid{grid-template-columns:1fr}.l4r-settings .l4r-tabs{gap:18px}.l4r-settings .l4r-shortcuts{grid-template-columns:1fr 100px}}
 @media(prefers-reduced-transparency:reduce){.l4r-card,.l4r-word-gloss{background:var(--l4r-field);backdrop-filter:none}}
-@media(prefers-color-scheme:dark){:where(:root:not([data-color-scheme=light])) :is(.l4r-controls,.l4r-settings,.l4r-layer){${darkPalette}}}
-[data-color-scheme=dark] :is(.l4r-controls,.l4r-settings,.l4r-layer){${darkPalette}}
-[data-color-scheme=light] :is(.l4r-controls,.l4r-settings,.l4r-layer){color-scheme:light}
+@media(prefers-color-scheme:dark){:where(:root:not([data-color-scheme=light])) :is(.l4r-controls,.l4r-layer){${darkPalette}}}
+[data-color-scheme=dark] :is(.l4r-controls,.l4r-layer){${darkPalette}}
+[data-color-scheme=light] :is(.l4r-controls,.l4r-layer){color-scheme:light}
 `;
 
 export function html<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K): HTMLElementTagNameMap[K] {
@@ -107,6 +55,10 @@ export function button(doc: Document, label: string, title: string, action: () =
 }
 
 const icons = {
+  wave: ["M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"],
+  keyboard: ["M2 5h20v14H2zM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15.5h8"],
+  shield: ["M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z", "m8.5 11.5 2.5 2.6 4.8-5"],
+  edit: ["m4 15-1 6 6-1L21 8l-5-5ZM13 6l5 5"],
   close: ["M6 6l12 12M18 6 6 18"], volume: ["M4 9h4l5-4v14l-5-4H4Z", "M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"],
   play: ["m9 5 10 7-10 7Z"], pause: ["M8 5v14M16 5v14"],
   previous: ["M5 5v14m14-14L9 12l10 7Z"], next: ["M19 5v14M5 5l10 7-10 7Z"],
@@ -121,13 +73,16 @@ const icons = {
   refresh: ["M20 4v6h-6m-10 10v-6h6M5.5 8a7 7 0 0 1 11.7-3L20 8M4 16l2.8 3A7 7 0 0 0 18.5 16"]
 } as const;
 export type IconName = keyof typeof icons;
+export function icon(doc: Document, name: IconName): SVGSVGElement {
+  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "l4r-icon"); svg.setAttribute("aria-hidden", "true");
+  for (const data of icons[name]) { const path = doc.createElementNS(svg.namespaceURI, "path"); path.setAttribute("d", data); svg.append(path); }
+  return svg;
+}
 export function setButtonIcon(element: HTMLButtonElement, name: IconName, label?: string): void {
   if (label) element.setAttribute("aria-label", label);
   if (element.dataset.icon === name && element.firstElementChild?.namespaceURI === "http://www.w3.org/2000/svg") return;
-  const doc = element.ownerDocument, svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "l4r-icon"); svg.setAttribute("aria-hidden", "true");
-  for (const data of icons[name]) { const path = doc.createElementNS(svg.namespaceURI, "path"); path.setAttribute("d", data); svg.append(path); }
-  element.replaceChildren(svg); element.dataset.icon = name;
+  element.replaceChildren(icon(element.ownerDocument, name)); element.dataset.icon = name;
 }
 export function iconButton(doc: Document, name: IconName, label: string, title: string, action: () => void): HTMLButtonElement {
   const element = button(doc, label, title, action); element.className = "l4r-icon-button";
@@ -135,10 +90,7 @@ export function iconButton(doc: Document, name: IconName, label: string, title: 
 }
 export function iconSelect(doc: Document, name: IconName, select: HTMLSelectElement): HTMLSpanElement {
   const wrapper = html(doc, "span"); wrapper.className = "l4r-icon-select";
-  const icon = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-  icon.setAttribute("viewBox", "0 0 24 24"); icon.setAttribute("class", "l4r-icon"); icon.setAttribute("aria-hidden", "true");
-  for (const data of icons[name]) { const path = doc.createElementNS(icon.namespaceURI, "path"); path.setAttribute("d", data); icon.append(path); }
-  wrapper.append(icon, select); return wrapper;
+  wrapper.append(icon(doc, name), select); return wrapper;
 }
 
 export function placeGloss(word: ScreenRect, width: number, height: number, viewportWidth: number, viewportHeight: number): { left: number; top: number } | undefined {

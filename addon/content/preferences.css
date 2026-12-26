@@ -1,0 +1,193 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Zotero inserts a heading in the first main-section. Our header includes it. */
+#l4r-preferences, #l4r-settings-content { min-width: 0; }
+#l4r-preferences > h1 { display: none; }
+
+.l4r-settings {
+  color-scheme: light dark;
+  --ink: light-dark(#1d1d1f, #f5f5f7);
+  --muted: light-dark(#626269, #b5b5bd);
+  --line: light-dark(#e1e1e5, #424245);
+  --edge: light-dark(#cfcfd3, #555558);
+  --field: light-dark(#fff, #38383a);
+  --group: light-dark(#f8f8fa, #2c2c2e);
+  --hover: light-dark(#ededf0, #39393d);
+  --track: light-dark(#e6e6ea, #242426);
+  --selected: light-dark(#eaf2fe, #263b56);
+  --accent: light-dark(#0066cc, #76b6ff);
+  --control: light-dark(#007aff, #0a84ff);
+  --switch-off: light-dark(#b5b5bb, #68686e);
+  --danger: light-dark(#bc2924, #ff8880);
+  --shadow: 0 1px 2px light-dark(#0000000d, #0002);
+  --label-width: 138px;
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  max-width: 780px;
+  box-sizing: border-box;
+  padding: 6px 2px 24px;
+  font: 13px/1.46 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-optical-sizing: auto;
+  color: var(--ink);
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+  overflow-wrap: anywhere;
+}
+[data-color-scheme="dark"] .l4r-settings { color-scheme: dark; }
+[data-color-scheme="light"] .l4r-settings { color-scheme: light; }
+.l4r-settings *, .l4r-settings *::before { box-sizing: border-box; min-width: 0; }
+.l4r-settings [hidden] { display: none !important; }
+.l4r-settings :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.l4r-settings :is(h1, h2, p, label, section) { color: inherit; margin: 0; padding: 0; max-width: none; }
+/* Override the host's default label inset, which would interrupt row dividers. */
+#l4r-preferences .l4r-settings label { margin: 0; }
+.l4r-settings :is(label, button, input, select) { font: inherit; color: inherit; margin: 0; }
+.l4r-settings :is(input:where(:not([type="checkbox"])), select, button) {
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--field);
+  padding: 4px 9px;
+  min-height: 30px;
+  box-shadow: var(--shadow);
+}
+.l4r-settings :is(input:where(:not([type="checkbox"])), select) { width: 100%; max-width: 100%; }
+.l4r-settings input::placeholder { color: var(--muted); opacity: 1; }
+.l4r-settings input::selection { color: white; background-color: #0066cc; }
+.l4r-settings :is(input:where(:not([type="checkbox"])), select, button):enabled:hover { border-color: var(--muted); }
+.l4r-settings button { padding-inline: 11px; line-height: 1.3; font-weight: 500; cursor: pointer; }
+.l4r-settings select {
+  appearance: none; cursor: pointer; text-overflow: ellipsis; padding-inline-end: 28px;
+}
+.l4r-settings label:has(> select) { position: relative; }
+.l4r-settings label:has(> select)::after {
+  content: ""; position: absolute; inset-inline-end: 26px; top: calc(50% - 5px);
+  width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg); pointer-events: none;
+}
+.l4r-settings :is(.l4r-profile-row, .l4r-voice-row, header) label:has(> select)::after { inset-inline-end: 13px; }
+.l4r-settings button:enabled:hover { background: var(--hover); }
+.l4r-settings button:enabled:active { background: var(--line); }
+.l4r-settings :disabled { cursor: default; opacity: .6; }
+.l4r-settings .l4r-icon {
+  display: block; flex: none; width: 17px; height: 17px; pointer-events: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.l4r-settings button.l4r-icon-button {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 30px; height: 30px; padding: 0; background: transparent; box-shadow: none;
+  color: var(--muted); border-color: transparent;
+}
+.l4r-settings .l4r-icon-button:hover:enabled { color: var(--accent); border-color: transparent; }
+.l4r-settings .l4r-icon-button[data-icon="trash"]:enabled:hover, .l4r-settings .l4r-danger { color: var(--danger); }
+.l4r-settings .l4r-icon-button .l4r-icon { width: 16px; height: 16px; }
+
+/* Header, tab strip and section labels match the other Zotero panes. */
+.l4r-settings header, .l4r-settings .l4r-heading, .l4r-settings .l4r-subheading, .l4r-settings h2 {
+  display: flex; align-items: center; gap: 12px;
+}
+.l4r-settings header { gap: 14px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+.l4r-settings .l4r-heading { flex: 1 1 270px; }
+.l4r-settings .l4r-heading img { display: block; width: 40px; height: 40px; flex: none; }
+.l4r-settings h1 { font: 650 20px/1.32 system-ui, sans-serif; letter-spacing: -.018em; }
+.l4r-settings :is(p, small), .l4r-settings header label { font-size: 12px; font-weight: 400; line-height: 1.5; color: var(--muted); }
+.l4r-settings header .l4r-language { display: flex; flex: none; max-width: 100%; gap: 9px; align-items: center; flex-wrap: wrap; }
+.l4r-settings #l4r-settings-language { width: auto; min-width: 124px; font-size: 13px; color: var(--ink); }
+.l4r-settings .l4r-tabs {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
+  padding: 3px; border-radius: 9px; background: var(--track); margin-bottom: 17px;
+}
+.l4r-settings .l4r-tabs button { padding: 5px 7px; color: var(--muted); border-color: transparent; background: transparent; box-shadow: none; }
+.l4r-settings .l4r-tabs button:enabled:hover { color: var(--accent); border-color: transparent; background: transparent; }
+.l4r-settings .l4r-tabs button[aria-selected="true"]:enabled {
+  color: var(--accent); background: var(--field); border-color: var(--line); box-shadow: var(--shadow); font-weight: 600;
+}
+.l4r-settings .l4r-section { margin-bottom: 17px; }
+.l4r-settings .l4r-subheading { justify-content: space-between; margin: 0 0 6px 3px; }
+.l4r-settings h2 { font: 630 14px/1.45 system-ui, sans-serif; gap: 7px; }
+.l4r-settings h2 .l4r-icon { color: var(--muted); }
+.l4r-settings .l4r-subheading button { font-size: 12px; padding: 3px 9px; min-height: 26px; }
+
+/* The listbox must be able to extend past the rounded group. */
+.l4r-settings .l4r-group { border: 1px solid var(--line); border-radius: 10px; background: var(--group); }
+.l4r-settings .l4r-group > * + *, .l4r-settings :is(.l4r-voices, .l4r-fields, .l4r-details-body) > * + *,
+.l4r-settings details[open] > .l4r-details-body { border-top: 1px solid var(--line); }
+.l4r-settings :is(.l4r-option, .l4r-model-row) {
+  display: grid; grid-template-columns: var(--label-width) minmax(0, 1fr); gap: 6px 14px;
+  align-items: center; white-space: normal; padding: 9px 14px;
+}
+.l4r-settings .l4r-option > span, .l4r-settings .l4r-model-row > label { font-weight: 500; }
+.l4r-settings :is(.l4r-profile-row, .l4r-voice-row) { display: flex; align-items: center; gap: 6px; padding-inline-end: 10px; }
+.l4r-settings :is(.l4r-profile-row, .l4r-voice-row) > label { flex: 1; padding-inline-end: 0; }
+.l4r-settings .l4r-tools { display: flex; flex: none; gap: 2px; }
+.l4r-settings .l4r-model-row { grid-template-columns: var(--label-width) minmax(0, 1fr) auto; column-gap: 6px; padding-inline-end: 10px; }
+.l4r-settings .l4r-model-row > label { padding-inline-end: 8px; }
+.l4r-settings .l4r-model-input { position: relative; margin-inline-start: 8px; }
+.l4r-settings .l4r-model-input input[readonly] { cursor: pointer; }
+.l4r-settings .l4r-model-input input[aria-expanded="true"] { border-color: var(--accent); }
+.l4r-settings .l4r-model-list {
+  position: absolute; z-index: 100; inset-inline: 0; top: calc(100% + 4px); max-height: 240px; overflow: auto;
+  scrollbar-width: thin; padding: 4px; border: 1px solid var(--edge);
+  border-radius: 8px; background: var(--field); box-shadow: 0 5px 16px #0002;
+}
+.l4r-settings .l4r-model-list[data-side="above"] { top: auto; bottom: calc(100% + 4px); }
+.l4r-settings .l4r-model-list .l4r-model-option {
+  display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px;
+  background: transparent; box-shadow: none; text-align: start; white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
+}
+.l4r-settings .l4r-model-list .l4r-model-option[data-active="true"] { background: var(--selected); }
+.l4r-settings .l4r-model-option[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+.l4r-settings .l4r-model-list-note { padding: 7px 8px; color: var(--muted); font-size: 12px; }
+.l4r-settings .l4r-group p, .l4r-settings .l4r-maintenance { padding: 10px 14px; }
+.l4r-settings .l4r-maintenance { display: flex; flex-wrap: wrap; gap: 8px; }
+.l4r-settings .l4r-check { display: flex; align-items: center; justify-content: space-between; padding-block: 10px; cursor: pointer; }
+.l4r-settings .l4r-check small { display: block; margin-top: 3px; }
+.l4r-settings input[role="switch"] { margin: 0; flex: none; cursor: pointer; }
+@media (forced-colors: none) {
+  .l4r-settings input[role="switch"] {
+    appearance: none; width: 34px; height: 20px; border: 0; padding: 0; border-radius: 12px;
+    box-shadow: inset 0 0 0 1px #0000000d;
+    background: radial-gradient(circle at var(--thumb, 10px) center, #fff 8px, #0002 8.5px, transparent 9.5px) var(--switch-off);
+  }
+  .l4r-settings input[role="switch"]:checked { --thumb: 24px; background-color: var(--control); }
+  .l4r-settings input[role="switch"]:active { filter: brightness(.9); }
+}
+.l4r-settings .l4r-option:has(.l4r-shortcut, [type="number"]) { display: flex; justify-content: space-between; padding-block: 7px; }
+.l4r-settings input.l4r-shortcut, .l4r-settings input[type="number"] {
+  width: min(42%, 132px); text-align: center; font-variant-numeric: tabular-nums;
+}
+.l4r-settings input.l4r-shortcut { cursor: pointer; }
+.l4r-settings input.l4r-shortcut:focus { border-color: var(--accent); color: var(--accent); }
+.l4r-settings input.l4r-shortcut[data-action="stop"] { background: transparent; cursor: default; box-shadow: none; color: var(--muted); }
+.l4r-settings input[type="number"] { width: min(42%, 86px); }
+.l4r-settings details:first-child { border-start-start-radius: 10px; border-start-end-radius: 10px; }
+.l4r-settings details:last-child { border-end-start-radius: 10px; border-end-end-radius: 10px; }
+.l4r-settings summary {
+  display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer;
+  font-weight: 500; border-radius: inherit; padding: 11px 14px;
+}
+.l4r-settings summary:hover { background: var(--hover); }
+.l4r-settings summary::before {
+  content: ""; width: 7px; height: 7px; flex: none; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: rotate(-45deg);
+}
+.l4r-settings details[open] summary::before { transform: rotate(45deg); }
+.l4r-settings .l4r-settings-message { white-space: pre-wrap; margin: 0 0 10px 3px; }
+.l4r-settings .l4r-settings-message:empty { display: none; }
+.l4r-settings .l4r-settings-message[data-error="true"] { color: var(--danger); }
+.l4r-settings footer { display: flex; justify-content: flex-end; background: transparent; }
+.l4r-settings .l4r-primary { min-width: 72px; }
+.l4r-settings .l4r-primary:enabled { background: #006ee6; border-color: #0000000d; color: white; }
+.l4r-settings .l4r-primary:enabled:hover { background: #0064d1; }
+.l4r-settings .l4r-primary:enabled:active { background: #005ab9; }
+
+@container (max-width: 480px) {
+  .l4r-settings header { gap: 10px; }
+  .l4r-settings header .l4r-language { width: 100%; justify-content: space-between; }
+  .l4r-settings .l4r-option:not(.l4r-check) { grid-template-columns: minmax(0, 1fr); }
+  .l4r-settings :is(.l4r-profile-row, .l4r-voice-row) { align-items: flex-end; padding-bottom: 9px; }
+  .l4r-settings :is(.l4r-profile-row, .l4r-voice-row) > label { padding-bottom: 0; }
+  .l4r-settings .l4r-option:has(> select)::after { top: auto; bottom: 22px; }
+  .l4r-settings :is(.l4r-profile-row, .l4r-voice-row) label:has(> select)::after { bottom: 13px; }
+  .l4r-settings .l4r-model-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .l4r-settings .l4r-model-row > label { grid-column: 1 / -1; }
+  .l4r-settings .l4r-model-input { margin-inline-start: 0; }
+}

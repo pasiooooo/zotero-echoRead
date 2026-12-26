@@ -53,6 +53,7 @@ export interface Config {
   shortcuts?: ShortcutMap; buffering?: BufferingConfig;
 }
 export interface ProfileConfig extends Config {
+  settingsLanguage?: "auto" | "en-US" | "zh-CN";
   schemaVersion: 2; speechProfiles: SpeechProfile[]; translationProfiles: TranslationProfile[];
   activeSpeechProfileId: string; activeTranslationProfileId: string; translationEnabled: boolean; selectionTranslationEnabled: boolean; selectionSpeechEnabled: boolean;
   selectionSpeechExcludedLanguages: string[];

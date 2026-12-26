@@ -5,7 +5,7 @@ import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { readProjectVersion } from "./release.mjs";
 
-const assets = ["manifest.json", "bootstrap.js", "content/icons/icon.png", "content/preferences.xhtml", "content/preferences.js"];
+const assets = ["manifest.json", "bootstrap.js", "content/icon.svg", "content/preferences.css", "content/preferences.xhtml", "content/preferences.js"];
 const notices = ["LICENSE", "THIRD_PARTY.md"];
 const digest = data => createHash("sha256").update(data).digest("hex");
 const json = data => JSON.stringify(data, null, 2) + "\n";

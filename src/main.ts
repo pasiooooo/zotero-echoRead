@@ -460,7 +460,8 @@ export async function startup(options: { providerFactory?: ProviderFactory; voic
     }
   };
   paneID = await Zotero.PreferencePanes.register({ id: "listening4reading-preferences", pluginID: ID,
-    label: PLUGIN_NAME, src: rootURI + "content/preferences.xhtml", scripts: [rootURI + "content/preferences.js"] });
+    label: PLUGIN_NAME, image: rootURI + "content/icon.svg", src: rootURI + "content/preferences.xhtml",
+    stylesheets: [rootURI + "content/preferences.css"], scripts: [rootURI + "content/preferences.js"] });
   Zotero.Reader.registerEventListener("renderToolbar", renderToolbar, ID);
   observer = Zotero.Notifier.registerObserver({
     notify(event: string, type: string, ids: string[], extraData: unknown) {

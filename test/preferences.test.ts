@@ -87,6 +87,93 @@ beforeEach(() => {
 afterEach(() => { dispose?.(); dispose = undefined; });
 
 describe("preferences interactions", () => {
+  it("opens the sharing choice on first use, with grouped options and labeled switches", async () => {
+    stored.config.consented = false;
+    const { get, win } = await mount();
+    expect(get("l4r-tab-2").getAttribute("aria-selected")).toBe("true");
+    expect(get("l4r-consent").checked).toBe(false);
+    expect(get("l4r-consent").closest("details")).toBeUndefined();
+    expect(get("l4r-panel-2").all().find(node => node.tagName === "input")?.id).toBe("l4r-consent");
+    const all = win.document.body.all();
+    expect(all.filter(el => el.tagName === "h1").map(el => el.text())).toEqual(["Zotero EchoRead"]);
+    const groups = all.filter(el => el.getAttribute("role") === "group");
+    expect(groups).toHaveLength(8);
+    for (const el of groups) expect(get(el.getAttribute("aria-labelledby")!).tagName).toBe("h2");
+    const switches = all.filter(el => el.type === "checkbox");
+    expect(switches).toHaveLength(5);
+    for (const el of switches) {
+      expect(el.getAttribute("role")).toBe("switch");
+      expect(el.getAttribute("aria-label")).toBeTruthy();
+      const help = el.getAttribute("aria-describedby");
+      if (help) expect(get(help).text()).not.toBe("");
+    }
+    for (const kind of ["speech", "translation"]) {
+      const key = get("l4r-" + kind + "-key");
+      expect(key.closest("label")?.text()).toBe("API Key");
+    }
+    expect(get("l4r-save").disabled).toBe(true);
+  });
+
+  it("relabels the live pane without rebuilding drafts, changing the target language or calling a service", async () => {
+    const { get, fetcher } = await mount(), selector = get("l4r-settings-language");
+    const name = get("l4r-translation-name"), key = get("l4r-translation-key"), model = get("l4r-translation-model");
+    get("l4r-tab-1").click();
+    selector.value = "en-US"; selector.emit("change");
+    expect(get("l4r-tab-1").text()).toBe("Translation"); expect(get("l4r-save").disabled).toBe(false);
+    selector.value = "auto"; selector.emit("change");
+    expect(get("l4r-save").disabled).toBe(true);
+    name.value = "语音"; name.emit("input");
+    key.value = "new-provider-test"; key.emit("input");
+    const count = fetcher.mock.calls.length;
+    selector.value = "en-US"; selector.emit("change");
+    expect(fetcher.mock.calls.length).toBe(count);
+    expect(get("l4r-tab-1").getAttribute("aria-selected")).toBe("true");
+    expect(get("l4r-translation-key")).toBe(key); expect(key.value).toBe("new-provider-test");
+    expect(get("l4r-translation-name").value).toBe("语音");
+    expect(get("l4r-translation-target-language").value).toBe("zh");
+    expect(model.getAttribute("aria-label")).toBe("Translation model");
+    expect(get("l4r-translation-model")).toBe(model); expect(model.value).toBe("current-translation");
+    expect(get("l4r-save").text()).toBe("Save");
+    expect(stored.save).not.toHaveBeenCalled();
+    get("l4r-save").click(); await settle();
+    expect(stored.config.settingsLanguage).toBe("en-US");
+    expect(stored.config.translationProfiles[0]).toMatchObject({ targetLanguage: "zh", name: "语音" });
+    expect(get("l4r-save").disabled).toBe(true);
+    dispose?.();
+    const next = await mount();
+    expect(next.get("l4r-tab-0").text()).toBe("Speech");
+    expect(next.get("l4r-translation-name").value).toBe("语音");
+  });
+
+  it("follows the Zotero locale and translates validation feedback while preserving the invalid draft", async () => {
+    vi.stubGlobal("Zotero", { locale: "en-GB" });
+    try {
+      const { win, get } = await mount();
+      expect(get("l4r-tab-2").text()).toBe("Reading");
+      const target = get("l4r-translation-target-language");
+      target.value = "test language"; target.emit("input");
+      get("l4r-save").click(); await settle();
+      expect(win.document.body.text()).toContain("Enter a target language code");
+      const locale = get("l4r-settings-language"); locale.value = "zh-CN"; locale.emit("change");
+      expect(win.document.body.text()).toContain("目标语言应为");
+      expect(target.value).toBe("test language"); expect(stored.save).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("keeps roving tab focus and lets Tab and Shift+Tab leave shortcut fields", async () => {
+    const { win, get } = await mount();
+    get("l4r-tab-0").emit("keydown", { key: "ArrowLeft" });
+    expect(win.document.activeElement).toBe(get("l4r-tab-2"));
+    const preventDefault = vi.fn();
+    for (const action of ["toggle", "previous", "repeat", "next", "stop"]) {
+      const input = get("l4r-key-" + action), original = input.value;
+      for (const shiftKey of [true, false]) input.emit("keydown", { key: "Tab", shiftKey, preventDefault });
+      expect(input.value).toBe(original);
+    }
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(get("l4r-save").disabled).toBe(true);
+  });
+
   it("persists the default-on selection pronunciation switch independently from translation", async () => {
     const { get } = await mount(), speech = get("l4r-selection-speech-enabled");
     expect(speech.checked).toBe(true);
@@ -269,7 +356,7 @@ describe("preferences interactions", () => {
     stored.config.translationProfiles.push(copy);
     const { get, fetcher, win } = await mount();
     const refresh = () => get("l4r-panel-1").all().find(element => element.dataset.action === "refresh-translation-models")!;
-    const key = get("l4r-panel-1").all().find(element => element.tagName === "label" && element.textContent === "API Key")!.children[0];
+    const key = get("l4r-translation-key");
     get("l4r-translation-url").value = "https://new-provider.example/v1"; key.value = "new-provider-test"; key.emit("change");
     refresh().click(); await settle();
     expect(fetcher.mock.calls.some(([url]) => url === "https://new-provider.example/v1/models")).toBe(true);
@@ -282,7 +369,7 @@ describe("preferences interactions", () => {
 
   it.each(["fetch", "save"] as const)("requires explicit key confirmation at a changed endpoint before %s, including while the input remains populated", async action => {
     const { get, fetcher, win } = await mount();
-    const key = get("l4r-panel-1").all().find(element => element.tagName === "label" && element.textContent === "API Key")!.children[0];
+    const key = get("l4r-translation-key");
     const base = get("l4r-translation-url"), refresh = get("l4r-panel-1").all().find(element => element.dataset.action === "refresh-translation-models")!;
     base.value = "https://provider-a.example/v1"; base.emit("input");
     key.value = "provider-a-only-test"; key.emit("input"); refresh.click(); await settle();
@@ -309,7 +396,7 @@ describe("preferences interactions", () => {
   it("applies the same event-bound credential rule to speech model discovery", async () => {
     const speech = stored.config.speechProfiles[0]; speech.protocol = "openai-speech"; speech.baseUrl = "https://speech-a.example/v1"; speech.keyEndpoint = profileIdentity(speech);
     const { get, fetcher } = await mount();
-    const key = get("l4r-panel-0").all().find(element => element.tagName === "label" && element.textContent === "API Key")!.children[0];
+    const key = get("l4r-speech-key");
     const refresh = get("l4r-panel-0").all().find(element => element.dataset.action === "refresh-speech-models")!;
     key.value = "speech-a-only-test"; key.emit("change"); refresh.click(); await settle();
     expect(fetcher.mock.calls.some(([url]) => url === "https://speech-a.example/v1/models")).toBe(true);
@@ -321,7 +408,7 @@ describe("preferences interactions", () => {
 
   it("does not authorize a later URL with an earlier asynchronous key input event", async () => {
     const { get, fetcher } = await mount();
-    const key = get("l4r-panel-1").all().find(element => element.tagName === "label" && element.textContent === "API Key")!.children[0];
+    const key = get("l4r-translation-key");
     const refresh = get("l4r-panel-1").all().find(element => element.dataset.action === "refresh-translation-models")!;
     key.value = "earlier-endpoint-only"; key.emit("input"); await settle();
     get("l4r-translation-url").value = "https://later-endpoint.example/v1"; get("l4r-translation-url").emit("input");
@@ -368,7 +455,7 @@ it("0.3.0/4 — manual voice changes are reversible and only key edits authorize
       win.prompt = () => ""; manual().click();
       expect(get("l4r-save").disabled).toBe(true);
       const panel = get(kind === "speech" ? "l4r-panel-0" : "l4r-panel-1");
-      const key = panel.all().find(e => e.tagName === "label" && e.textContent === "API Key")!.children[0];
+      const key = get("l4r-" + kind + "-key");
       key.value = "key-" + id; key.emit("input");
       const base = get("l4r-" + kind + "-url");
       base.value = "https://new" + id + ".example/v1"; base.emit("input");

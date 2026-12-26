@@ -7,7 +7,8 @@ LICENSE
 README.md
 THIRD_PARTY.md
 addon/bootstrap.js
-addon/content/icons/icon.png
+addon/content/icon.svg
+addon/content/preferences.css
 addon/content/preferences.js
 addon/content/preferences.xhtml
 addon/manifest.json
@@ -40,6 +41,7 @@ src/languages.ts
 src/main.ts
 src/model-output.ts
 src/model-picker.ts
+src/preferences-language.ts
 src/preferences.ts
 src/profiles.ts
 src/providers.ts
