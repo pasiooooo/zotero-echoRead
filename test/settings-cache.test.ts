@@ -38,6 +38,56 @@ function environment() {
 }
 
 describe("configuration and vault snapshots", () => {
+  it("enables both dictionary options for older profiles without rewriting them, and retains opt-out on reload", async () => {
+    const env = environment(), settings = await import("../src/settings");
+    const stored = JSON.parse(env.prefs.get(PREF)!); delete stored.dictionaryDarkMode; delete stored.expandDictionaryAudio;
+    env.prefs.set(PREF, JSON.stringify(stored));
+    const draft = await settings.loadConfig();
+    expect(draft.dictionaryDarkMode).toBe(true); expect(draft.expandDictionaryAudio).toBe(true);
+    expect(env.services.prefs.setStringPref).not.toHaveBeenCalled();
+    draft.dictionaryDarkMode = false; draft.expandDictionaryAudio = false;
+    await settings.saveConfig(draft);
+    settings.disposeSettingsCache();
+    expect(await settings.loadConfig()).toMatchObject({ dictionaryDarkMode: false, expandDictionaryAudio: false });
+    expect(JSON.parse(env.prefs.get(PREF)!)).toMatchObject({ dictionaryDarkMode: false, expandDictionaryAudio: false, selectionDictionaryEnabled: false });
+  });
+  it("persists a route change from an older profile without touching saved voices, keys or other toggles", async () => {
+    const env = environment(), settings = await import("../src/settings");
+    const stored = JSON.parse(env.prefs.get(PREF)!); delete stored.selectionLocalSpeech;
+    stored.speechProfiles[0].voices.en.voiceId = "custom-en";
+    env.prefs.set(PREF, JSON.stringify(stored));
+    expect((await settings.loadConfig()).selectionLocalSpeech).toBe(true);
+    const writing = settings.setSelectionLocalSpeech(false);
+    expect((await settings.loadConfig()).selectionLocalSpeech).toBe(false); await writing;
+    expect(JSON.parse(env.prefs.get(PREF)!)).toEqual({ ...stored, selectionLocalSpeech: false });
+    expect(env.services.logins.addLoginAsync).not.toHaveBeenCalled();
+    await Promise.all([settings.setSelectionLocalSpeech(true), settings.setSelectionTranslationEnabled(false),
+      settings.setSelectionLocalSpeech(false), settings.setTranslationEnabled(false)]);
+    settings.disposeSettingsCache();
+    expect(await settings.loadConfig()).toMatchObject({ selectionLocalSpeech: false,
+      selectionTranslationEnabled: false, translationEnabled: false, fish: { key: SPEECH_KEY, referenceId: "custom-en" } });
+  });
+
+  it.each([true, false])("keeps the newer route when an older preferences window saves a draft (%s)", async initial => {
+    environment();
+    const settings = await import("../src/settings");
+    await settings.setSelectionLocalSpeech(initial);
+    const draft = await settings.loadConfig();
+    draft.settingsLanguage = "en-US";
+    await Promise.all([settings.setSelectionLocalSpeech(!initial), settings.saveConfig(draft, { preserveLocalSpeech: true })]);
+    expect(draft.selectionLocalSpeech).toBe(initial);
+    settings.disposeSettingsCache();
+    expect(await settings.loadConfig()).toMatchObject({ settingsLanguage: "en-US", selectionLocalSpeech: !initial });
+  });
+
+  it("saves only the local voice flag when no other settings have ever been saved", async () => {
+    const env = environment(), settings = await import("../src/settings"); env.prefs.clear();
+    await settings.setSelectionLocalSpeech(false);
+    expect(JSON.parse(env.prefs.get(PREF)!)).toEqual({ selectionLocalSpeech: false });
+    expect(env.findLogins).not.toHaveBeenCalled();
+    expect((await settings.loadConfig()).selectionLocalSpeech).toBe(false);
+  });
+
   it("coalesces concurrent reads and avoids rereading the vault for later selections", async () => {
     const env = environment(), settings = await import("../src/settings");
     const values = await Promise.all(Array.from({ length: 30 }, () => settings.loadConfig()));
@@ -172,4 +222,22 @@ it("case-request-limits — concurrent settings drafts and vault invalidations n
       expect((await settings.loadConfig()).translation.key).toBe(env.logins[1].password);
     }
   }), cases(20));
+});
+
+it("autosaving unrelated preferences respects the latest toolbar state and a cleared vault", async () => {
+  const env = environment(), settings = await import("../src/settings");
+  const baseline = await settings.loadConfig(), draft = structuredClone(baseline);
+  draft.speechProfiles[0].name = "new label";
+  const op = vi.spyOn(env.services.logins, "modifyLogin");
+  await settings.setTranslationEnabled(false);
+  await settings.setSelectionSpeechEnabled(false);
+  await settings.saveConfig(draft, { baseline, preserveLocalSpeech: true });
+  expect(op).not.toHaveBeenCalled();
+  expect(await settings.loadConfig()).toMatchObject({ translationEnabled: false, selectionSpeechEnabled: false });
+  await settings.clearCredentials();
+  expect(env.logins).toHaveLength(0);
+  await settings.saveConfig(draft, { baseline, preserveLocalSpeech: true });
+  expect(env.logins).toHaveLength(0);
+  expect(await settings.loadConfig()).toMatchObject({ fish: { key: "" }, translation: { key: "" } });
+  expect(env.prefs.get(PREF)).not.toContain(SPEECH_KEY);
 });

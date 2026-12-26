@@ -1,6 +1,6 @@
 {
   "name": "zotero-echoread",
-  "version": "1.5.2",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -39,5 +39,9 @@
     "pdf-reader",
     "text-to-speech",
     "translation"
-  ]
+  ],
+  "dependencies": {
+    "htmlparser2": "12.0.0",
+    "js-mdict": "https://codeload.github.com/readest/js-mdict/tar.gz/07283185b3de0ee346fb07c204a7d61e7b37608f"
+  }
 }

@@ -6,6 +6,7 @@ import type { SentenceInsight, SentenceRef } from "./types";
 type Progress<T> = (insight: T) => void;
 interface Consumer<T> {
   signal: AbortSignal;
+  foreground: boolean;
   resolve: (value: T) => void;
   reject: (error: unknown) => void;
   progress?: Progress<T>;
@@ -45,9 +46,9 @@ export class RequestCache<Q, T> {
       this.pending.set(key, job);
     }
     const current = job;
-    if (attempts === 2) this.prioritize?.(current.controller.signal);
+    if (attempts === 2 && ![...current.consumers].some(c => c.foreground)) this.prioritize?.(current.controller.signal);
     return new Promise<T>((resolve, reject) => {
-      const consumer: Consumer<T> = { signal, resolve, reject, progress, abort: () => {
+      const consumer: Consumer<T> = { signal, foreground: attempts === 2, resolve, reject, progress, abort: () => {
         this.detach(current, consumer); reject(new Error("Request cancelled"));
         if (!current.consumers.size && this.pending.get(key) === current) {
           this.pending.delete(key); current.controller.abort();
@@ -81,6 +82,19 @@ export class RequestCache<Q, T> {
         for (const subscriber of [...current.consumers]) { this.detach(current, subscriber); subscriber.reject(error); }
       });
     });
+  }
+
+  // Only drop speculative work with no remaining visible subscribers. A
+  // foreground lookup may have joined the very same job after it started.
+  yieldBackground(except: AbortSignal, isRunning: (signal: AbortSignal) => boolean): void {
+    for (const job of this.pending.values()) {
+      const signal = job.controller.signal;
+      if (signal === except || signal.aborted || !isRunning(signal)) continue;
+      const consumers = [...job.consumers];
+      if (!consumers.length || consumers.some(c => c.foreground)) continue;
+      for (const consumer of consumers) consumer.abort();
+      return;
+    }
   }
 
   cancelPending(): void {

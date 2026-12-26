@@ -29,12 +29,14 @@ export const createProviders: ProviderFactory = (value, context) => {
     speech = speechProvider(speechProfile, voice, undefined, { selection: context?.selectionSpeech }); audioScope = speechIdentity(speechProfile, voice);
   }
   return {
-    speech,
+    speech, streaming: protocol === "fish" && !context?.translationOnly,
+    prefetchStreaming: protocol === "fish" && !context?.translationOnly && !context?.selectionSpeech,
     insight: (sentence, signal, attempts, progress) => analyze(sentence, requireTranslation(), signal, undefined, attempts, progress, includeGlosses),
     selectionAnalysis: (request, signal) => analyzeSelection(request, requireTranslation(), signal),
     selectionTranslation: (request, signal) => translateSelection(request, requireTranslation(), signal),
     audioScope,
-    insightScope: JSON.stringify([translation?.baseUrl ? profileIdentity(translation) : "", translation?.model || "", translationTargetLanguage(translation?.targetLanguage), translationGlossMode(translation?.glossMode), PROMPT_VERSION,
-      includeGlosses ? "glosses" : "translation-only"])
+    insightScope: JSON.stringify([translation?.baseUrl ? profileIdentity(translation) : "", translation?.model || "", translationTargetLanguage(translation?.targetLanguage), translationGlossMode(translation?.glossMode),
+      ...(includeGlosses && translation?.glossMode === "phrase" && translation.preferredPhrases?.length ? [translation.preferredPhrases] : []),
+      PROMPT_VERSION, includeGlosses ? "glosses" : "translation-only"])
   };
 };

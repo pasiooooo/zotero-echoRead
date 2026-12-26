@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { clearDictionary } from "./dictionary";
 import { bindAddonDescription } from "./addon-description";
 import { WindowBindings } from "./window-bindings";
 import { HtmlAudioOutput } from "./audio";
@@ -79,8 +80,11 @@ export class ReaderController {
       this.selectionEscape = event.type !== "keyup";
       event.preventDefault(); event.stopPropagation(); return;
     }
-    if (this.selectionReader?.handlePanelKey(event)) return;
     const action = shortcutAction(event, this.shortcuts);
+    if (action && this.selectionReader?.handleWordShortcut(action)) {
+      event.preventDefault(); event.stopImmediatePropagation(); return;
+    }
+    if (this.selectionReader?.handlePanelKey(event)) return;
     if (action && this.selected() && (action === "toggle" || active === this && (this.loading || this.engine?.state.sentence || this.engine?.state.status === "complete"))) {
       event.preventDefault(); event.stopPropagation();
       if (action === "toggle") void this.toggle();
@@ -175,14 +179,20 @@ export class ReaderController {
     this.controls.append(previous, this.mainButton, repeat, next, stop, speed, this.followButton, this.translationButton, this.selectionButton, iconSelect(doc, "language", language), this.status);
     this.controls.addEventListener("pointerdown", this.toolbarPointerDown);
     this.toolbarLayout = new ToolbarLayout(this.controls);
+    let pronunciation: HtmlAudioOutput | undefined;
+    const selectionAudio = () => pronunciation ??= new HtmlAudioOutput((this.reader._window || Zotero.getMainWindow()).document);
     this.selectionReader = new SelectionReader({
       prepare: async () => { await this.prepareDocument(); return this.adapter!; },
       language: async () => this.languageOverride || await itemLanguage(this.reader.itemID),
       selected: () => this.selected(), providerFactory: (config, context) => factory(config, context),
-      createAudio: () => new HtmlAudioOutput((this.reader._window || Zotero.getMainWindow()).document),
+      createAudio: selectionAudio,
       playbackActive: () => [...controllers].some(controller => controller.loading || !!controller.engine
         && !["idle", "complete"].includes(controller.engine.state.status)),
-      beforePronunciation: () => { for (const controller of controllers) if (controller !== this) controller.selectionReader?.stopSpeech(); }
+      beforePronunciation: local => {
+        for (const controller of controllers) if (controller !== this) controller.selectionReader?.stopSpeech();
+        if (local) return selectionAudio().prepareLocalSpeech();
+        selectionAudio().prepare();
+      }
     });
     doc.defaultView?.addEventListener("unload", this.unloaded, { once: true });
     this.bindReaderEvents();
@@ -206,7 +216,11 @@ export class ReaderController {
   async settings(): Promise<void> {
     if (paneID) await Zotero.Utilities.Internal.openPreferences(paneID);
   }
-  settingsChanged(): void { this.restartIndex = this.engine?.state.index; this.stop(); this.resetEngine(); void this.reloadControls(); }
+  settingsChanged(change?: "selectionSpeech" | "controls"): void {
+    if (change === "controls") { void this.reloadControls(); return; }
+    if (change === "selectionSpeech") { this.selectionReader?.stopSpeech(); return; }
+    this.restartIndex = this.engine?.state.index; this.stop(); this.resetEngine(); void this.reloadControls();
+  }
   private selected(): boolean {
     const owner = this.reader._window || Zotero.getMainWindow();
     const tab = owner?.Zotero_Tabs?.selectedID;
@@ -239,6 +253,8 @@ export class ReaderController {
     try {
       const config = await loadConfig(), sourceLanguage = this.languageOverride || await itemLanguage(this.reader.itemID);
       if (this.disposed || revision !== this.controlsRevision) return;
+      this.engine?.setSmoothPlayback(config.smoothPlayback);
+      if (this.config) this.config.smoothPlayback = config.smoothPlayback;
       this.translationExcluded = translationExcludedForLanguage(config, sourceLanguage);
       this.shortcuts = config.shortcuts; this.translationButton.setAttribute("aria-pressed", String(translationEnabledForLanguage(config, sourceLanguage)));
       this.translationButton.disabled = this.translationBusy || this.translationExcluded;
@@ -247,6 +263,7 @@ export class ReaderController {
       this.selectionButton.disabled = this.selectionBusy || this.translationExcluded;
       this.selectionReader?.setEnabled(selectionEnabled);
       this.selectionReader?.setSpeechEnabled(config.selectionSpeechEnabled);
+      this.selectionReader?.setDictionary(config);
       this.setLanguages(Object.keys(config.speechProfiles.find(p => p.id === config.activeSpeechProfileId)?.voices || {}));
       this.updateLanguageLabel();
       this.translationButton.title = this.translationExcluded ? `文献语言 ${languageCode(sourceLanguage)} 已排除翻译；可在翻译设置中调整。`
@@ -331,8 +348,7 @@ export class ReaderController {
     active = this;
     const epoch = ++this.epoch; this.loading = true; setButtonIcon(this.mainButton, "stop", "取消准备"); this.status.textContent = "准备文档…";
     try {
-      const config = await loadConfig();
-      const sourceLanguage = this.languageOverride || await itemLanguage(this.reader.itemID);
+      const [config, sourceLanguage] = await Promise.all([loadConfig(), this.languageOverride || itemLanguage(this.reader.itemID)]);
       if (this.disposed || epoch !== this.epoch) return;
       requireConfigured(config, sourceLanguage);
       await this.prepareDocument();
@@ -348,7 +364,8 @@ export class ReaderController {
         const concurrency = this.profile.protocol === "index" ? 1 : config.buffering.audioConcurrency;
         const providers = factory(config, { language: this.language, voice: this.baseVoice });
         this.engine = new Engine(new HtmlAudioOutput((this.reader._window || Zotero.getMainWindow()).document), this.selectionReader?.wrap(providers, config.buffering.translationConcurrency) || providers,
-          { ...config.buffering, audioConcurrency: concurrency, translationEnabled: translationEnabledForLanguage(config, this.language), glossMode: config.translation.glossMode });
+          { ...config.buffering, audioConcurrency: concurrency, translationEnabled: translationEnabledForLanguage(config, this.language),
+            smoothPlayback: config.smoothPlayback, glossMode: config.translation.glossMode });
         this.unsubscribe = this.engine.subscribe(state => this.render(state));
       }
       this.engine.setRate(this.rate);
@@ -455,7 +472,7 @@ export async function startup(options: { providerFactory?: ProviderFactory; voic
   Zotero.Listening4Reading = {
     loadPreferences: async (win: Window) => {
       preferenceViews.get(win)?.();
-      const dispose = await mountPreferences(win, () => { for (const controller of controllers) controller.settingsChanged(); }, options.voiceFetcher);
+      const dispose = await mountPreferences(win, change => { for (const controller of controllers) controller.settingsChanged(change); }, options.voiceFetcher);
       if (!running) { dispose(); return; }
       preferenceViews.set(win, dispose);
       win.addEventListener("unload", () => preferenceViews.delete(win), { once: true });
@@ -513,6 +530,6 @@ export async function shutdown(): Promise<void> {
   preferenceViews.clear();
   if (paneID) Zotero.PreferencePanes.unregister(paneID);
   paneID = undefined;
-  disposeSettingsCache();
+  clearDictionary(); disposeSettingsCache();
   delete Zotero.Listening4Reading;
 }

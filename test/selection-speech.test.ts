@@ -1,6 +1,7 @@
 import { fc, cases } from "./properties";
 import { describe, expect, it, vi } from "vitest";
 import type { AudioOutput, Providers } from "../src/engine";
+import { selectionSpeechSentence } from "../src/selection-model";
 import { SelectionSpeech } from "../src/selection-speech";
 import type { SpeechClip } from "../src/types";
 
@@ -15,6 +16,38 @@ function fixture() {
   return { service, output, createOutput, providers, update, block: () => { allowed = false; } };
 }
 describe("standalone selection pronunciation", () => {
+  it("tries another dictionary clip before device speech if decoding fails before playback", async () => {
+    const f = fixture(), speak = vi.fn(), recordingStarted = vi.fn();
+    const sentence = selectionSpeechSentence({ kind: "word", text: "studies", fragments: [] });
+    const alternative = vi.fn(async () => ({ audio: clip().audio, accent: "uk" as const, baseForm: "study" }));
+    const recording = Promise.resolve({ audio: clip().audio, accent: "us" as const, alternative });
+    f.output.playRecording = vi.fn().mockRejectedValueOnce(new Error("silence")).mockResolvedValueOnce(undefined);
+    const pending = f.service.pronounce(sentence.text, { localLanguage: "en", recording },
+      f.update, { sentence, window: { speechSynthesis: { speak } } as unknown as Window, tokens: vi.fn(), recordingStarted });
+    await vi.waitFor(() => expect(recordingStarted).toHaveBeenCalledExactlyOnceWith("uk", "study"));
+    f.output.ended(); await pending;
+    expect(f.update.mock.calls.map(call => call[0])).toEqual(["loading", "playing", "ready"]);
+    expect(alternative).toHaveBeenCalledOnce(); expect(speak).not.toHaveBeenCalled();
+  });
+  it("never repeats an audible clip after a mid-word failure", async () => {
+    const f = fixture(), speak = vi.fn(), alternative = vi.fn();
+    const sentence = selectionSpeechSentence({ kind: "word", text: "example", fragments: [] });
+    const recording = Promise.resolve({ audio: clip().audio, alternative });
+    const pending = f.service.pronounce(sentence.text, { localLanguage: "en", recording },
+      f.update, { sentence, window: { speechSynthesis: { speak } } as unknown as Window, tokens: vi.fn() });
+    await vi.waitFor(() => expect(f.update).toHaveBeenCalledWith("playing"));
+    f.output.error("interrupted"); await pending;
+    expect(alternative).not.toHaveBeenCalled(); expect(speak).not.toHaveBeenCalled();
+    expect(f.update).toHaveBeenLastCalledWith("error", expect.stringMatching(/中断/u));
+  });
+  it("does not pronounce the original PDF text on failure of an explicit dictionary clip", async () => {
+    const f = fixture(), speak = vi.fn();
+    const sentence = selectionSpeechSentence({ kind: "word", text: "sample", fragments: [] });
+    await f.service.pronounce(sentence.text, { localLanguage: "en", recordingOnly: true, recording: Promise.resolve(undefined) },
+      f.update, { sentence, window: { speechSynthesis: { speak } } as unknown as Window, tokens: vi.fn() });
+    expect(f.update).toHaveBeenLastCalledWith("error", expect.stringContaining("词典录音"));
+    expect(f.createOutput).not.toHaveBeenCalled(); expect(speak).not.toHaveBeenCalled();
+  });
   it("sends only the selected text without waiting for translation or creating playback prefetch", async () => {
     const f = fixture();
     await f.service.pronounce("a selected phrase", f.providers, f.update);
@@ -79,4 +112,26 @@ it("1.2.0/1 — only the latest eligible pronunciation can reach the audio outpu
       expect(vi.mocked(f.providers.speech).mock.calls.slice(0, -1).every(([, signal]) => signal.aborted)).toBe(true);
       f.service.clear();
     }), cases(20));
+});
+
+describe("short speech history", () => {
+  it("keeps 128 recent small clips and still observes the 8 MiB audio cap", async () => {
+    const f = fixture(), say = (word: string) => f.service.pronounce(word, f.providers, f.update);
+    for (let i = 0; i < 128; i++) await say("term " + i);
+    await say("term 0"); await say("term 128"); await say("term 1");
+    expect(f.providers.speech).toHaveBeenCalledTimes(130);
+    f.service.clear();
+    f.providers.speech = vi.fn(async () => ({ ...clip(), audio: { size: 5 * 1024 * 1024 } as Blob }));
+    await say("large A"); await say("large B"); await say("large A");
+    expect(f.providers.speech).toHaveBeenCalledTimes(3);
+    f.service.clear();
+  });
+  it("never retains a result from a canceled request", async () => {
+    const f = fixture();
+    const pending = f.service.pronounce("ice", f.providers, f.update);
+    f.service.clear(); await pending;
+    await f.service.pronounce("ice", f.providers, f.update);
+    expect(f.providers.speech).toHaveBeenCalledTimes(2);
+    expect(f.output.play).toHaveBeenCalledOnce();
+  });
 });

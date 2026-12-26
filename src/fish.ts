@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { boundedBytes, HttpError, InvalidReply, responseError, withRetry } from "./http";
+import { boundedBytes, discardBody, cancelled, InvalidReply, responseError, withRetry } from "./http";
+import type { SpeechStream } from "./mp3-stream";
 import { languageCode } from "./profiles";
 import type { Fetcher, FishConfig, SentenceRef, SpeechClip, TimedText, Timing } from "./types";
+
+export const FISH_SHORT_TEXT = 100;
 
 export interface FishVoice { id: string; name: string; source: "official" | "own"; languages: string[] }
 export async function listVoices(key: string, signal: AbortSignal, fetcher: Fetcher = fetch): Promise<{ voices: FishVoice[]; limited: boolean }> {
@@ -16,7 +19,7 @@ export async function listVoices(key: string, signal: AbortSignal, fetcher: Fetc
       url.searchParams.set("page_size", "100"); url.searchParams.set("page_number", String(page));
       const reply = await withRetry(async requestSignal => {
         const response = await fetcher(url.toString(), { redirect: "error", headers: { Authorization: `Bearer ${key}` }, signal: requestSignal });
-        if (!response.ok) throw new HttpError(response.status);
+        if (!response.ok) throw responseError(response);
         const result = JSON.parse(new TextDecoder().decode(await boundedBytes(response, 2 * 1024 * 1024)));
         if (!Array.isArray(result?.items)) throw new InvalidReply("Fish 音色列表格式无效。");
         return result;
@@ -41,62 +44,138 @@ export async function listVoices(key: string, signal: AbortSignal, fetcher: Fetc
   return { voices: [...unique.values()], limited: results.length !== replies.length || results.some(result => result.limited) };
 }
 
-export function parseFishStream(stream: string): { audio: Uint8Array; segments: TimedText[] } {
-  const chunks: Uint8Array[] = [];
-  const snapshots = new Map<number, TimedText[]>();
-  const offsets = new Map<number, number>();
-  for (const event of stream.replace(/\r\n/g, "\n").split(/\n\n+/)) {
-    if (/^event:\s*error\s*$/m.test(event)) throw new InvalidReply("Fish synthesis failed");
-    const data = event.split("\n").filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart())
-      .filter(line => line && line !== "[DONE]");
-    if (!data.length) continue;
-    let messages: any[];
-    try { messages = [JSON.parse(data.join("\n"))]; }
-    catch {
-      // Fish also emits one complete JSON packet per data line. Retain standard
-      // multiline SSE JSON support, but do not require blank lines between packets.
-      try { messages = data.map(line => JSON.parse(line)); }
-      catch { throw new InvalidReply("Fish returned malformed timestamp data"); }
-    }
-    for (const message of messages) {
-      if (!message || typeof message !== "object" || Array.isArray(message)) throw new InvalidReply("Fish returned malformed timestamp data");
-      if (message.error || message.event === "error" || message.event === "finish" && message.reason === "error") throw new InvalidReply("Fish synthesis failed");
-      if (typeof message.audio_base64 === "string" && message.audio_base64) {
-        try { chunks.push(Uint8Array.from(atob(message.audio_base64), c => c.charCodeAt(0))); }
-        catch { throw new InvalidReply("Fish returned invalid audio data"); }
-      }
-      const sequence = message.chunk_seq ?? 0;
-      if (!Number.isInteger(sequence) || sequence < 0) continue;
-      if (message.chunk_audio_offset_sec != null) {
-        const offset = Number(message.chunk_audio_offset_sec);
-        if (!Number.isFinite(offset) || offset < 0) continue;
-        offsets.set(sequence, offset);
-      }
-      if (!Array.isArray(message.alignment?.segments)) continue;
-      const segments = message.alignment.segments.filter((s: any) => s && typeof s.text === "string"
-        && Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end > s.start)
-        .map((s: TimedText) => ({ text: s.text, start: s.start, end: s.end }));
-      // Empty finish packets carry no replacement timing data. A correction with actual
-      // segments replaces only this chunk; omitted offsets retain its measured position.
-      if (segments.length) snapshots.set(sequence, segments);
+function decodeAudio(base64: string): Uint8Array {
+  const typed = Uint8Array as typeof Uint8Array & { fromBase64?: (data: string) => Uint8Array };
+  if (typed.fromBase64) return typed.fromBase64(base64);
+  const raw = atob(base64), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+// Both SSE (including multiline JSON) and one complete data record per
+// line are in use. Consume complete lines once, including split CRLF/UTF-8.
+class FishPackets {
+  private chunks: Uint8Array[] = [];
+  private snapshots = new Map<number, TimedText[]>();
+  private offsets = new Map<number, number>();
+  private partial = "";
+  private multiline: string[] = [];
+  done = false;
+  constructor(private sentence?: SentenceRef, private stream?: SpeechStream) {}
+
+  append(text: string): void {
+    let from = 0;
+    while (!this.done) {
+      const end = text.indexOf("\n", from);
+      if (end < 0) { this.partial += text.slice(from); return; }
+      const line = this.partial + text.slice(from, end);
+      this.partial = ""; from = end + 1;
+      this.line(line.endsWith("\r") ? line.slice(0, -1) : line);
     }
   }
-  const audio = new Uint8Array(chunks.reduce((sum, bytes) => sum + bytes.length, 0));
-  let cursor = 0;
-  for (const bytes of chunks) { audio.set(bytes, cursor); cursor += bytes.length; }
-  if (!audio.length) throw new InvalidReply("Fish returned no audio");
-  const segments = [...snapshots].sort(([a], [b]) => a - b).flatMap(([sequence, values]) => {
-    const offset = offsets.get(sequence) ?? 0;
-    return values.map(value => ({ text: value.text, start: offset + value.start, end: offset + value.end }));
-  });
-  return { audio, segments };
+  private line(line: string): void {
+    if (/^event:\s*error\s*$/u.test(line)) throw new InvalidReply("Fish synthesis failed");
+    if (!line) { this.flush(); return; }
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trimStart();
+    if (data.trimEnd() === "[DONE]") { this.flush(); this.done = true; return; }
+    if (!data) return;
+    if (this.multiline.length) { this.multiline.push(data); return; }
+    let message: unknown;
+    try { message = JSON.parse(data); }
+    catch { this.multiline.push(data); return; }
+    this.message(message);
+  }
+  private flush(): void {
+    if (!this.multiline.length) return;
+    let message: unknown;
+    try { message = JSON.parse(this.multiline.join("\n")); }
+    catch { throw new InvalidReply("Fish returned malformed timestamp data"); }
+    this.multiline = [];
+    this.message(message);
+  }
+  private message(message: any): void {
+    if (!message || typeof message !== "object" || Array.isArray(message)) throw new InvalidReply("Fish returned malformed timestamp data");
+    if (message.error || message.event === "error" || message.event === "finish" && message.reason === "error") throw new InvalidReply("Fish synthesis failed");
+    if (typeof message.audio_base64 === "string" && message.audio_base64) {
+      let audio: Uint8Array;
+      try { audio = decodeAudio(message.audio_base64); }
+      catch { throw new InvalidReply("Fish returned invalid audio data"); }
+      this.chunks.push(audio); this.stream?.push(audio);
+    }
+    const sequence = message.chunk_seq ?? 0;
+    if (!Number.isInteger(sequence) || sequence < 0) return;
+    if (message.chunk_audio_offset_sec != null) {
+      const offset = Number(message.chunk_audio_offset_sec);
+      if (!Number.isFinite(offset) || offset < 0) return;
+      this.offsets.set(sequence, offset);
+    }
+    if (!Array.isArray(message.alignment?.segments)) return;
+    const segments = message.alignment.segments.filter((s: any) => s && typeof s.text === "string"
+      && Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end > s.start)
+      .map((s: TimedText) => ({ text: s.text, start: s.start, end: s.end }));
+    // Empty finish packets carry no replacement timing data. A correction with actual
+    // segments replaces only this chunk; omitted offsets retain its measured position.
+    if (segments.length) {
+      this.snapshots.set(sequence, segments);
+      const sentence = this.sentence;
+      if (sentence && sentence.tokens.length <= 256) this.stream?.alignment(() => alignTimings(sentence, this.segments(), true));
+    }
+  }
+  private segments(): TimedText[] {
+    return [...this.snapshots].sort(([a], [b]) => a - b).flatMap(([sequence, values]) => {
+      const offset = this.offsets.get(sequence) ?? 0;
+      return values.map(value => ({ text: value.text, start: offset + value.start, end: offset + value.end }));
+    });
+  }
+  finish(): { audio: Uint8Array; segments: TimedText[] } {
+    if (this.partial && !this.done) this.line(this.partial);
+    this.flush();
+    const size = this.chunks.reduce((sum, bytes) => sum + bytes.length, 0);
+    if (!size) throw new InvalidReply("Fish returned no audio");
+    const audio = this.chunks.length === 1 ? this.chunks[0] : new Uint8Array(size);
+    let cursor = 0;
+    if (this.chunks.length > 1) for (const bytes of this.chunks) { audio.set(bytes, cursor); cursor += bytes.length; }
+    return { audio, segments: this.segments() };
+  }
+}
+
+export function parseFishStream(stream: string): { audio: Uint8Array; segments: TimedText[] } {
+  const packets = new FishPackets();
+  packets.append(stream);
+  return packets.finish();
+}
+
+async function receiveFish(response: Response, signal: AbortSignal, sentence: SentenceRef, stream?: SpeechStream) {
+  const limit = 48 * 1024 * 1024;
+  if (Number(response.headers.get("Content-Length")) > limit) {
+    discardBody(response.body); throw new InvalidReply("API response exceeds the memory budget");
+  }
+  if (!response.body) throw new InvalidReply("API returned no body");
+  const packets = new FishPackets(sentence, stream), reader = response.body.getReader(), decoder = new TextDecoder();
+  const abort = () => discardBody(reader);
+  let size = 0;
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    while (!packets.done) {
+      cancelled(signal);
+      const { done, value } = await reader.read();
+      cancelled(signal);
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw new InvalidReply("API response exceeds the memory budget");
+      packets.append(decoder.decode(value, { stream: true }));
+    }
+    packets.append(decoder.decode());
+    return packets.finish();
+  } finally { signal.removeEventListener("abort", abort); abort(); }
 }
 
 function compact(text: string): string {
   return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-export function alignTimings(sentence: SentenceRef, segments: TimedText[]): Timing[] {
+export function alignTimings(sentence: SentenceRef, segments: TimedText[], prefix = false): Timing[] {
   // The table size bounds memory, but not repeated long-prefix comparisons.
   // One shared character-work budget covers normalization, matching and joins
   // in every path. Exhaustion keeps the audio and falls back to sentence level.
@@ -176,7 +255,9 @@ export function alignTimings(sentence: SentenceRef, segments: TimedText[]): Timi
     if (!match) break;
     matches.push(match); si = match.nextSegment; ti = match.nextToken;
   }
-  if (si === spoken.length && ti === tokens.length) return timed(matches);
+  // A partial stream may only highlight the verified prefix. Do not guess
+  // which later occurrence of a word belongs to a not-yet-complete sentence.
+  if (prefix || si === spoken.length && ti === tokens.length) return timed(matches);
   matches.length = 0;
 
   // Local number/abbreviation rewrites must not erase the remaining verified
@@ -226,20 +307,23 @@ export function alignTimings(sentence: SentenceRef, segments: TimedText[]): Timi
 }
 
 export async function synthesize(sentence: SentenceRef, config: FishConfig, signal: AbortSignal,
-  fetcher: Fetcher = fetch, options: { selection?: boolean; language?: string } = {}): Promise<SpeechClip> {
+  fetcher: Fetcher = fetch, options: { selection?: boolean; language?: string; stream?: SpeechStream } = {}): Promise<SpeechClip> {
   if (!config.key || !config.model) throw new Error("Configure the Fish API key and explicit model first");
   return withRetry(async requestSignal => {
     const response = await fetcher("https://api.fish.audio/v1/tts/stream/with-timestamp", {
       method: "POST", redirect: "error", signal: requestSignal,
       headers: { Authorization: `Bearer ${config.key}`, "Content-Type": "application/json", model: config.model },
-      body: JSON.stringify({ text: sentence.text, format: "mp3", mp3_bitrate: 64, latency: options.selection ? "low" : "normal",
-        ...(options.selection ? { chunk_length: 100, condition_on_previous_chunks: false, ...(options.language ? { language: options.language } : {}) } : {}),
+      body: JSON.stringify({ text: sentence.text, format: "mp3", mp3_bitrate: 64, latency: "low", chunk_length: FISH_SHORT_TEXT,
+        ...(options.selection || sentence.text.length <= FISH_SHORT_TEXT ? { condition_on_previous_chunks: false, ...(options.language ? { language: options.language } : {}) } : {}),
         ...(config.referenceId ? { reference_id: config.referenceId } : {}) })
     });
     if (!response.ok) throw responseError(response);
-    const result = parseFishStream(new TextDecoder().decode(await boundedBytes(response, 48 * 1024 * 1024)));
+    const result = await receiveFish(response, requestSignal, sentence, options.stream);
     const timings = alignTimings(sentence, result.segments);
     return { audio: new Blob([result.audio as BlobPart], { type: "audio/mpeg" }), timings,
       granularity: !timings.length ? "none" : timings.some(t => t.tokenIds.length > 1) ? "phrase" : "word" };
-  }, signal);
+  }, signal, { retry: () => {
+    if (options.stream?.started) return false;
+    options.stream?.discard(); return true;
+  } });
 }

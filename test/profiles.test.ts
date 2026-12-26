@@ -11,6 +11,13 @@ describe("profile and language identities", () => {
     expect(upgradeConfig({ ...legacy, selectionSpeechEnabled: false }).selectionSpeechEnabled).toBe(false);
     expect(legacy.selectionSpeechEnabled).toBeUndefined();
   });
+  it("defaults older profiles to local selection speech without enabling a disabled switch or changing exclusions", () => {
+    const existing: Config = { ...defaultConfig(), selectionSpeechEnabled: false, selectionSpeechExcludedLanguages: ["de", "zh"] };
+    delete existing.selectionLocalSpeech;
+    expect(upgradeConfig(existing)).toMatchObject({ selectionLocalSpeech: true, selectionSpeechEnabled: false, selectionSpeechExcludedLanguages: ["de", "zh"] });
+    expect(upgradeConfig({ ...existing, selectionLocalSpeech: false }).selectionLocalSpeech).toBe(false);
+    expect(() => upgradeConfig({ ...existing, selectionLocalSpeech: "yes" as any })).toThrow("本机快读");
+  });
   it("defaults selection pronunciation exclusions to Chinese but lets a cleared list speak everything", () => {
     const legacy: Config = defaultConfig(); delete legacy.selectionSpeechExcludedLanguages;
     expect(upgradeConfig(legacy).selectionSpeechExcludedLanguages).toEqual(["zh"]);

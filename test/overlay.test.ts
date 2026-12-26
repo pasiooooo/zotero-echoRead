@@ -81,6 +81,17 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => { for (const overlay of instances.splice(0)) overlay.dispose(); vi.useRealTimers(); });
 
 describe("current-word glosses during real Overlay updates", () => {
+  it.each([12, 571])("keeps both the translation and the timed gloss visible near the viewport edge at %i", top => {
+    const { win, adapter, show, shown } = mounted();
+    adapter.screenRects = positions => positions.map(p => ({ left: 100, right: p.token < 0 ? 380 : 142, top, bottom: top + 16 }));
+    show(0);
+    expect(shown().map(el => el.textContent)).toEqual(["细胞"]);
+    const card = win.document.body.all("l4r-card")[0], gloss = shown()[0].getBoundingClientRect();
+    expect(card.hidden).toBe(false);
+    const box = card.getBoundingClientRect();
+    expect(gloss.bottom < box.top || gloss.top > box.bottom).toBe(true);
+    expect(gloss.bottom < top || gloss.top > top + 16).toBe(true);
+  });
   it("coalesces many progress updates into one layout using the latest word and translation", () => {
     const { overlay, adapter, state, sentence, shown, win } = mounted();
     const positions = vi.spyOn(adapter, "positions");
@@ -100,9 +111,18 @@ describe("current-word glosses during real Overlay updates", () => {
     state.insight!.glosses = [{ tokenIds: sentence.tokens.slice(0, 2).map(token => token.id), meaning: "细胞改变" }];
     show(0); expect(shown()).toHaveLength(0);
     show(0, { glossMode: "phrase" }); expect(shown().map(element => element.textContent)).toEqual(["细胞改变"]);
+    expect(shown()[0].dataset.phrase).toBe("Cells alter");
+    const body = shown()[0].ownerDocument.body;
+    expect(body.all("l4r-phrase-mark")).toHaveLength(2);
+    show(0, { tokenIds: [], phraseGap: sentence.tokens.slice(0, 2).map(t => t.id) });
+    expect(shown()[0].dataset.phrase).toBe("Cells alter");
+    expect(body.all("l4r-highlight-word")).toHaveLength(0);
+    show(0, { phraseGap: undefined });
+    expect(body.all("l4r-highlight-word")).toHaveLength(1);
     const left = shown()[0].style.left; show(1);
+    expect(shown()[0].dataset.phrase).toBe("Cells alter");
     expect(shown().map(element => element.textContent)).toEqual(["细胞改变"]); expect(shown()[0].style.left).toBe(left);
-    show(2); expect(shown()).toHaveLength(0); expect(vi.getTimerCount()).toBe(0);
+    show(2); expect(shown()).toHaveLength(0); expect(body.all("l4r-phrase-mark")).toHaveLength(0); expect(vi.getTimerCount()).toBe(0);
   });
 
   it("does not concatenate independent word meanings for a multi-word speech timestamp", () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ScreenRect } from "./zotero-adapter";
 
-export interface SelectionPopupSize { width: number; height: number; minWidth?: number; minHeight?: number }
+export interface SelectionPopupSize { width: number; height: number; minWidth?: number; minHeight?: number; preferAbove?: boolean }
 export interface SelectionPopupViewport { width: number; height: number }
 export interface SelectionPopupPlacement { left: number; top: number; maxWidth: number; maxHeight: number; fits: boolean }
 const MARGIN = 12, GAP = 10, EPSILON = .01;
@@ -56,7 +56,8 @@ export function placeSelectionPopup(anchor: ScreenRect, size: SelectionPopupSize
       const rect = { left, top, right: left + cardWidth, bottom: top + cardHeight };
       const dx = Math.max(anchor.left - rect.right, rect.left - anchor.right, 0);
       const dy = Math.max(anchor.top - rect.bottom, rect.top - anchor.bottom, 0);
-      const direction = rect.top >= anchor.bottom ? 0 : rect.bottom <= anchor.top ? 2 : 4;
+      const direction = rect.top >= anchor.bottom ? (size.preferAbove ? 2 : 0)
+        : rect.bottom <= anchor.top ? (size.preferAbove ? 0 : 2) : 4;
       const loss = (1 - cardWidth / size.width) * 4000 + (1 - cardHeight / size.height) * 1000;
       const score = loss + Math.hypot(dx, dy) + direction + Math.abs(left - anchor.left) * .01;
       if (score < bestScore) { bestScore = score; best = { left, top, maxWidth: cardWidth, maxHeight: cardHeight, fits: true }; }

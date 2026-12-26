@@ -2,7 +2,7 @@
 import type { PlaybackState } from "./engine";
 import type { ScreenRect, ZoteroAdapter } from "./zotero-adapter";
 
-const darkPalette = "--l4r-ink:#f1f2f4;--l4r-muted:#b2b7c0;--l4r-button:#34363b;--l4r-field:#282a2e;--l4r-border:#62666f;--l4r-rule:#45484f;--l4r-paper:rgba(34,36,40,.96);--l4r-glass:rgba(34,36,40,.91);--l4r-accent:#93c4ff;--l4r-selected:#34475d;--l4r-warning-ink:#efc27d;color-scheme:dark";
+export const darkPalette = "--l4r-ink:#f1f2f4;--l4r-muted:#b2b7c0;--l4r-button:#34363b;--l4r-field:#282a2e;--l4r-border:#62666f;--l4r-rule:#45484f;--l4r-paper:rgba(34,36,40,.96);--l4r-glass:rgba(34,36,40,.91);--l4r-accent:#93c4ff;--l4r-selected:#34475d;--l4r-warning-ink:#efc27d;color-scheme:dark";
 export const CSS = `
 .l4r-controls,.l4r-layer{--l4r-ink:#24262b;--l4r-muted:#626770;--l4r-button:#f0f1f3;--l4r-field:#fff;--l4r-border:#c6c9d0;--l4r-rule:#e1e3e7;--l4r-paper:rgba(255,255,255,.96);--l4r-glass:rgba(255,255,255,.88);--l4r-accent:#1767ba;--l4r-selected:#e6effa;--l4r-warning-ink:#936016;color:var(--l4r-ink);color-scheme:light}
 .l4r-controls{display:inline-flex;align-items:center;gap:2px;margin-inline:5px;font:inherit;min-width:0;max-width:min(470px,calc(100vw - 160px));overflow-x:auto;scrollbar-width:thin}
@@ -30,6 +30,8 @@ export const CSS = `
 .l4r-card{position:fixed;box-sizing:border-box;width:min(440px,calc(100vw - 24px));padding:10px 14px;background:var(--l4r-paper);color:var(--l4r-ink);border:1px solid var(--l4r-border);border-radius:9px;box-shadow:0 5px 20px #0002;pointer-events:auto;font-size:14px;line-height:1.65;max-height:45vh;overflow:auto;scrollbar-width:thin}
 .l4r-layer[hidden],.l4r-card[hidden],.l4r-word-gloss[hidden]{display:none!important}
 .l4r-translation{white-space:pre-wrap;overflow-wrap:anywhere}
+.l4r-word-gloss[data-phrase]::before{content:attr(data-phrase);display:block;color:var(--l4r-accent);font-size:11px;font-weight:600;line-height:1.4;margin:0 0 2px}
+.l4r-phrase-mark{position:fixed;box-sizing:border-box;border-bottom:2px solid var(--l4r-accent);opacity:.45;pointer-events:none}
 .l4r-word-gloss{position:fixed;box-sizing:border-box;max-width:min(260px,calc(100vw - 16px));max-height:25vh;overflow:hidden;margin:0;padding:4px 8px;border:1px solid var(--l4r-border);border-radius:6px;background:var(--l4r-paper);color:var(--l4r-ink);box-shadow:0 3px 12px #0002;pointer-events:none;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 @supports(backdrop-filter:blur(12px)){.l4r-card,.l4r-word-gloss{background:var(--l4r-glass);backdrop-filter:blur(12px)}}
 @media(prefers-reduced-transparency:reduce){.l4r-card,.l4r-word-gloss{background:var(--l4r-field);backdrop-filter:none}}
@@ -181,7 +183,7 @@ export class Overlay {
     draw(sentenceRects); draw(tokenRects, true);
     const translated = state.insight?.translation || "";
     if (this.translation.textContent !== translated) this.translation.textContent = translated;
-    if (!this.card.hidden) this.positionCard(sentenceRects);
+    if (!this.card.hidden) this.positionCard(sentenceRects, !!(state.wordTimestamps || state.granularity === "word" || state.granularity === "phrase"));
     this.renderGloss(state, tokenRects);
   }
   private renderGloss(state: PlaybackState, rects: ScreenRect[]) {
@@ -190,19 +192,36 @@ export class Overlay {
     const contiguous = (ids: string[]) => ids.length > 0 && ids.every((id, index) => indices.has(id)
       && (index === 0 || indices.get(id)! === indices.get(ids[index - 1])! + 1));
     const hasTiming = state.wordTimestamps || state.granularity === "word" || state.granularity === "phrase";
+    const active = state.tokenIds.length ? state.tokenIds : phraseMode ? state.phraseGap || [] : [];
     const entry = hasTiming && state.translationEnabled !== false && !state.insightError
-      && ["playing", "paused"].includes(state.status) && contiguous(state.tokenIds) && (phraseMode || state.tokenIds.length === 1)
+      && ["playing", "paused"].includes(state.status) && contiguous(active) && (phraseMode || active.length === 1)
       ? state.insight?.glosses.find(gloss => contiguous(gloss.tokenIds)
         && (phraseMode ? gloss.tokenIds.length === 1 || gloss.tokenIds.length < tokens.length : gloss.tokenIds.length === 1)
-        && state.tokenIds.every(id => gloss.tokenIds.includes(id)))
+        && active.every(id => gloss.tokenIds.includes(id)))
       : undefined;
     const meaning = entry?.meaning.trim();
     if (!entry || !meaning) { this.clearGloss(); return; }
+    const phrase = entry.tokenIds.length > 1
+      ? state.sentence!.text.slice(tokens[indices.get(entry.tokenIds[0])!].start, tokens[indices.get(entry.tokenIds.at(-1)!)!].end)
+      : "";
+    if (phrase) this.gloss.dataset.phrase = phrase;
+    else delete this.gloss.dataset.phrase;
+    this.gloss.setAttribute("aria-label", phrase ? phrase + " · " + meaning : meaning);
     this.gloss.textContent = meaning; this.gloss.hidden = true;
     const { innerWidth: width, innerHeight: height } = this.viewWindow;
     const anchors = entry.tokenIds.length > 1 ? this.adapter.screenRects(this.adapter.positions(state.sentence!, entry.tokenIds)) : rects;
     const word = anchors.find(rect => rect.bottom > 0 && rect.top < height && rect.right > 0 && rect.left < width);
     if (!word) return;
+    if (phrase) {
+      for (const anchor of anchors) {
+        if (anchor.bottom <= 0 || anchor.top >= height) continue;
+        const mark = this.root.ownerDocument.createElement("div");
+        mark.className = "l4r-phrase-mark";
+        Object.assign(mark.style, { left: String(anchor.left) + "px", top: String(anchor.bottom - 2) + "px",
+          width: String(anchor.right - anchor.left) + "px", height: "2px" });
+        this.marks.append(mark);
+      }
+    }
     this.gloss.hidden = false;
     const box = this.gloss.getBoundingClientRect();
     const blocked = [...anchors, ...rects, ...(!this.card.hidden ? [this.card.getBoundingClientRect()] : [])];
@@ -220,9 +239,9 @@ export class Overlay {
     }
   }
   private clearGloss() {
-    this.gloss.hidden = true; this.gloss.textContent = "";
+    this.gloss.hidden = true; this.gloss.textContent = ""; delete this.gloss.dataset.phrase; this.gloss.setAttribute("aria-label", "");
   }
-  private positionCard(rects: ScreenRect[]) {
+  private positionCard(rects: ScreenRect[], withTimings: boolean) {
     const { innerWidth: width, innerHeight: height } = this.viewWindow;
     const visible = rects.filter(r => r.bottom > 0 && r.top < height);
     this.card.style.maxHeight = "45vh";
@@ -237,11 +256,15 @@ export class Overlay {
     const needed = this.card.getBoundingClientRect().height;
     if (!overlapping.length) this.card.style.top = `${Math.max(12, height - needed - 12)}px`;
     else if (below >= Math.min(needed, 90) || below >= above) {
-      this.card.style.maxHeight = `${Math.max(0, below)}px`;
-      this.card.style.top = `${bottom + 8}px`;
+      // Keep a word-meaning row clear when the viewport edge and the
+      // translation would otherwise block both sides of the current word.
+      const gap = withTimings && top < 50 && below >= needed + 38 ? 38 : 0;
+      this.card.style.maxHeight = `${Math.max(0, below - gap)}px`;
+      this.card.style.top = `${bottom + 8 + gap}px`;
     } else {
-      this.card.style.maxHeight = `${Math.max(0, above)}px`;
-      this.card.style.top = `${Math.max(12, top - Math.min(needed, above) - 8)}px`;
+      const gap = withTimings && height - bottom < 50 && above >= needed + 38 ? 38 : 0;
+      this.card.style.maxHeight = `${Math.max(0, above - gap)}px`;
+      this.card.style.top = `${Math.max(12, top - Math.min(needed, above) - 8 - gap)}px`;
     }
     // For a sentence taller than the viewport, don't cover the original text.
     if (overlapping.length && Math.max(above, below) < 42) {

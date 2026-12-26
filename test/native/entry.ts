@@ -8,6 +8,9 @@ import { realtimeSpeech } from "../../src/realtime";
 import { defaultConfig, resolveVoice } from "../../src/profiles";
 import { analyze, contextualWindow } from "../../src/translation";
 import { alignTimings } from "../../src/fish";
+import { HtmlAudioOutput } from "../../src/audio";
+import { buildDocument } from "../../src/document";
+import { Engine } from "../../src/engine";
 import { analyzeSelection } from "../../src/selection-analysis";
 import { SelectionPopup } from "../../src/selection-popup";
 import type { SelectionAnalysis, SelectionAnalysisRequest } from "../../src/selection-analysis";
@@ -120,6 +123,52 @@ function silentFixture(sentence: SentenceRef, duration = .6): SpeechClip {
   return { audio: new Blob([bytes], { type: "audio/wav" }), timings, granularity: timings.length ? "word" : "none" };
 }
 
+// Hold the first two replies independently. The second clip has already
+// been prefetched, so this measures the handoff on Zotero's real media clock.
+async function checkSmoothPlayback(doc: Document, report: Record<string, unknown>) {
+  const model = buildDocument({ content: [{ content: [{ text: "Water moves. The stream flows. Birds fly." }] }] }, "wait");
+  const pending = new Map<number, () => void>(), calls = [0, 0, 0];
+  const translated = (index: number) => ({ translation: ["水在运动。", "溪水流淌。", "鸟儿飞翔。"][index],
+    glosses: [], contextTruncated: false });
+  const output = new HtmlAudioOutput(doc), engine = new Engine(output, {
+    speech: async sentence => silentFixture(sentence, .65),
+    insight: sentence => new Promise(resolve => {
+      const index = model.sentences.indexOf(sentence);
+      calls[index]++;
+      if (index === 2) resolve(translated(index));
+      else pending.set(index, () => resolve(translated(index)));
+    })
+  });
+  const status = (index: number, name: string) => engine.state.index === index && engine.state.status === name;
+  let boundary = 0, started = 0;
+  const timeline: [number, number, string, number][] = [], testStart = Date.now();
+  report.smoothTimeline = timeline;
+  const off = engine.subscribe(state => {
+    timeline.push([Date.now() - testStart, state.index, state.status, Math.round(output.currentTime * 1000)]);
+    if (state.error) report.smoothError = state.error;
+    if (!boundary && state.index === 1 && state.status === "buffering") boundary = Date.now();
+    if (!started && state.index === 1 && state.status === "playing") started = Date.now();
+  });
+  try {
+    if (model.sentences.length !== 3) throw new Error("Expected three playback test sentences");
+    const first = engine.start(model, 0);
+    await until(() => pending.has(0), "The first translation was not requested");
+    await Zotero.Promise.delay(1700);
+    report.initialWaitHeld = status(0, "buffering") && !engine.state.insight;
+    pending.get(0)!(); await first;
+    await until(() => status(1, "playing") && output.currentTime > .05, "Slow translation blocked the prefetched clip", 4500);
+    const wait = engine.metrics.boundaryWaitMs[0];
+    report.smoothReadyMs = wait; report.smoothPlayingMs = started - boundary;
+    report.boundedTranslationWait = !!boundary && wait >= 1480 && wait < 1900 && !engine.state.insight && pending.has(1);
+    pending.get(1)!();
+    await until(() => status(1, "playing") && engine.state.insight?.translation === translated(1).translation, "Late translation was not applied");
+    report.lateTranslationShown = output.currentTime > 0;
+    await until(() => status(2, "playing"), "Playback failed to advance after a late translation");
+    report.nextTranslationCorrect = engine.state.insight?.translation === translated(2).translation && calls.every(n => n === 1);
+    await until(() => engine.state.status === "complete", "Synthetic playback did not complete");
+  } finally { off(); engine.stop(); }
+}
+
 async function openTestPreferences(): Promise<any> {
   const win = Cu.waiveXrays(Zotero.Utilities.Internal.openPreferences("listening4reading-preferences"));
   const deadline = Date.now() + 8_000;
@@ -178,7 +227,7 @@ export async function startup(): Promise<void> {
     }
     await checkpoint("save-dummy-credentials");
     await saveConfig({ fish: { key: "sandbox-dummy-fish", model: "isolated-mock", referenceId: "" },
-      translation: { key: "sandbox-dummy-translation", baseUrl: "http://127.0.0.1/v1", model: "isolated-mock" }, consented: true, selectionSpeechEnabled: false });
+      translation: { key: "sandbox-dummy-translation", baseUrl: "http://127.0.0.1/v1", model: "isolated-mock" }, consented: true, selectionSpeechEnabled: false, selectionLocalSpeech: false });
     disposeSettingsCache();
     const restored = await loadConfig();
     report.credentialsPersisted = restored.fish.key === "sandbox-dummy-fish" && restored.translation.key === "sandbox-dummy-translation";
@@ -437,6 +486,17 @@ export async function startup(): Promise<void> {
     }
     await until(() => nativeToolbarGeometry("primary-word-restored"), "Zotero EchoRead did not avoid the restored native selection toolbar");
     report.selectionNativeToolbarReflow = forcedToolbarOverlap && movedAfterReflow;
+    // A keyboard lookup must update the native PDF selection too. Round-trip
+    // to the original range so later copy and geometry tests still use it.
+    const wordCounts = [speechCalls, insightCalls, selectionAnalysisCalls, selectionTranslationCalls].join();
+    for (const [key, token] of [["]", selectedSentence.tokens[1]], ["[", selectedWord]] as const) {
+      const event = new contentWin.KeyboardEvent("keydown", Cu.cloneInto({ key, bubbles: true, cancelable: true }, contentWin));
+      contentWin.document.body.dispatchEvent(event);
+      await until(() => sourceAdapter.selection()?.text === token.text && selectionPopup()?.dataset.kind === "word"
+        && !!selectionPopup()?.querySelector(".l4r-selection-translation")?.textContent?.includes("[模拟词义] " + token.text),
+      "Word navigation did not update the highlighted text and contextual gloss");
+    }
+    report.selectionWordNavigation = [speechCalls, insightCalls, selectionAnalysisCalls, selectionTranslationCalls].join() === wordCounts;
     await closeSelectionPopup();
     const referenceText = "Measuring the changes in soil temperature at the garden boundary on summer days is useful for planning the shade plants need.";
     const referenceBlocks = [
@@ -462,6 +522,25 @@ export async function startup(): Promise<void> {
       popup.dispose();
     }
     report.selectionWordSpeechErrorLayout = true;
+    // A key outside the dictionary alphabet takes the real "missing" path
+    // without accessing any files or depending on a user's dictionary.
+    for (const [translate, speak] of [[true, true], [true, false], [false, true], [false, false]]) {
+      const popup = new SelectionPopup({ ...referenceAnchor, text: "unknown@", kind: "word", fragments: [] },
+        () => popup.dispose(), () => {}, () => [], speak ? { replay() {} } : undefined, translate);
+      const lookup = popup.showDictionary({ kind: "mdict", index: "/synthetic.mdx", accent: "us" }, true);
+      const verify = () => {
+        const card = popup.root.querySelector<HTMLElement>(".l4r-selection-popup");
+        if (!!card !== (translate || speak) || popup.root.querySelector(".l4r-word-dictionary, .l4r-word-tools, [data-dictionary]")
+          || (card && (card.querySelector("header > span")?.textContent !== "unknown@"
+            || !!card.querySelector(".l4r-selection-speech-button") !== speak))) throw new Error("A dictionary miss affected the selection popup");
+      };
+      verify();
+      if (translate) popup.translated("模拟译文", true);
+      await lookup; verify();
+      if (translate && !popup.copyText().includes("模拟译文")) throw new Error("Lost translation on dictionary miss");
+      popup.dispose();
+    }
+    report.missingDictionaryEntry = true;
     const referencePopup = new SelectionPopup({ ...referenceAnchor, text: referenceText, kind: "sentence", fragments: [] },
       () => referencePopup.dispose(), () => {}, () => sourceAdapter.selectionObstacles(contentWin));
     referencePopup.analyzed({ summary: "", blocks: referenceBlocks });
@@ -1120,22 +1199,30 @@ export async function startup(): Promise<void> {
       && [...preferences.document.querySelectorAll('.l4r-settings input[type="password"]')].every((input: any) => !input.value);
     report.customShortcutFields = preferences.document.querySelectorAll("input[data-action]").length === 5;
     report.speechProtocols = preferences.document.querySelectorAll("#l4r-speech-protocol option").length === 4;
-    const settingsDoc = preferences.document, saveControl = settingsDoc.querySelector("#l4r-save") as HTMLButtonElement;
-    report.saveInitiallyDisabled = !!saveControl?.disabled;
+    const settingsDoc = preferences.document, saveState = settingsDoc.querySelector("#l4r-save-state") as HTMLElement;
+    const noFooter = !settingsDoc.querySelector(".l4r-settings footer,#l4r-undo,#l4r-redo") && saveState.hidden && !saveState.textContent;
+    const clean = () => saveState.dataset.state === "saved";
+    const waitForSave = async () => { await until(clean, "Settings did not autosave"); };
+    report.autosaveInitiallyClean = clean() && noFooter && !settingsDoc.querySelector("#l4r-save");
     const speechExclusionField = settingsDoc.querySelector("#l4r-selection-speech-excluded-languages") as HTMLInputElement | null;
     report.selectionSpeechExclusionField = speechExclusionField?.value === "zh" && !speechExclusionField.closest("details");
-    try {
+    const captureSettings = async (page: "reading" | "translation") => { try {
       const readingTab = settingsDoc.querySelector('[role="tab"][aria-controls="l4r-panel-2"], #l4r-tab-2') as HTMLElement | null;
-      readingTab?.click(); await Zotero.Promise.delay(150);
+      if (page === "reading") readingTab?.click();
+      await Zotero.Promise.delay(150);
       const prefsGlobal = Cu.unwaiveXrays(preferences).browsingContext?.currentWindowGlobal;
       if (prefsGlobal?.drawSnapshot) {
         const shot = await prefsGlobal.drawSnapshot(null, 1, "rgb(255,255,255)");
         const chromeDoc = Zotero.getMainWindow().document, canvas = chromeDoc.createElementNS("http://www.w3.org/1999/xhtml", "canvas") as HTMLCanvasElement;
         canvas.width = shot.width; canvas.height = shot.height; canvas.getContext("2d")!.drawImage(shot, 0, 0); shot.close();
         const bytes = Uint8Array.from(Zotero.getMainWindow().atob(canvas.toDataURL("image/png").split(",")[1]), (c: string) => c.charCodeAt(0));
-        await IOUtils.write(PathUtils.join(root, "settings-reading.png"), bytes); report.settingsReadingScreenshot = PathUtils.join(root, "settings-reading.png");
+        const output = PathUtils.join(root, "settings-" + page + ".png");
+        await IOUtils.write(output, bytes);
+        if (page === "reading") report.settingsReadingScreenshot = output;
+        else report.settingsTranslationScreenshot = output;
       }
-    } catch (error) { report.settingsReadingScreenshotError = String(error); }
+    } catch (error) { report.settingsScreenshotError = String(error); } };
+    await captureSettings("reading");
     (settingsDoc.querySelector("#l4r-tab-0") as HTMLElement | null)?.click(); await Zotero.Promise.delay(50);
     report.noSaveExplanation = !/修改后保存生效|密钥仅存本机|密钥仅保存本机/.test(settingsDoc.querySelector("footer")?.textContent || "");
     const speechName = settingsDoc.querySelector("#l4r-speech-name") as HTMLInputElement;
@@ -1151,7 +1238,10 @@ export async function startup(): Promise<void> {
       && (header.width < 540 || Math.abs(header.height - 44) < 1);
     report.settingsLayout = liveTitles.length === 1 && pageIcon.getBoundingClientRect().width === 40
       && settingsRoot.scrollWidth <= settingsRoot.clientWidth + 1
-      && settingsRoot.querySelectorAll('input[role="switch"]').length === 5;
+      && settingsRoot.querySelectorAll('input[role="switch"]').length === 10
+      && ["translation-enabled", "selection-translation-enabled", "smooth-playback", "random-repeat",
+        "consent", "selection-speech-enabled", "selection-local-speech", "selection-dictionary", "dictionary-dark-mode", "expand-dictionary-audio"].every(
+          name => settingsRoot.querySelector("#l4r-" + name)?.getAttribute("role") === "switch");
     const settingsLanguage = settingsDoc.querySelector("#l4r-settings-language") as HTMLSelectElement;
     const originalLocale = settingsLanguage.value;
     const setLocale = (value: string) => {
@@ -1160,20 +1250,24 @@ export async function startup(): Promise<void> {
     };
     const originalName = speechName.value;
     speechName.value = originalName + " renamed"; speechName.dispatchEvent(new preferences.Event("input", Cu.cloneInto({ bubbles: true }, preferences)));
-    report.saveEnabledOnEdit = !saveControl.disabled && settingsDoc.querySelector("#l4r-speech-profile")?.selectedOptions[0]?.textContent === speechName.value;
+    report.pendingOnEdit = !clean() && settingsDoc.querySelector("#l4r-speech-profile")?.selectedOptions[0]?.textContent === speechName.value;
     setLocale("en-US");
-    const english = settingsRoot.lang === "en-US" && saveControl.textContent === "Save" && settingsDoc.querySelector("#l4r-tab-0")?.textContent === "Speech";
+    const hasLocaleLabel = (name: string) => settingsLanguage.getAttribute("aria-label") === name
+      && settingsLanguage.parentElement?.querySelector("span")?.textContent === name;
+    const english = settingsRoot.lang === "en-US" && hasLocaleLabel("Interface language")
+      && settingsDoc.querySelector("#l4r-dictionary-check")?.textContent === "Recheck" && settingsDoc.querySelector("#l4r-tab-0")?.textContent === "Speech";
     setLocale("zh-CN");
-    report.settingsLanguagePreview = english && settingsRoot.lang === "zh-CN" && saveControl.textContent === "保存"
+    report.settingsLanguagePreview = english && settingsRoot.lang === "zh-CN" && hasLocaleLabel("界面语言")
+      && settingsDoc.querySelector("#l4r-dictionary-check")?.textContent === "重新检测"
       && speechName === settingsDoc.querySelector("#l4r-speech-name") && speechName.value === originalName + " renamed";
     setLocale(originalLocale);
     speechName.value = originalName; speechName.dispatchEvent(new preferences.Event("input", Cu.cloneInto({ bubbles: true }, preferences)));
-    report.saveDisabledAfterUndo = saveControl.disabled;
+    report.cleanAfterRevert = clean();
     singlePointerClick(settingsDoc.querySelector('[data-action="refresh-speech-models"]'));
     await until(() => !!settingsDoc.querySelector('#l4r-speech-model-catalog button[role="option"][data-value="s2.1-pro-free"]'), "Fish model directory did not populate its listbox");
     const speechModels = settingsDoc.querySelector("#l4r-speech-model-catalog") as HTMLDivElement;
     const speechModel = settingsDoc.querySelector("#l4r-speech-model") as HTMLInputElement, originalSpeechModel = speechModel.value;
-    report.catalogRefreshKeepsClean = saveControl.disabled && speechModel.value === originalSpeechModel;
+    report.catalogRefreshKeepsClean = clean() && speechModel.value === originalSpeechModel;
     const doublePointerClick = (input: HTMLInputElement) => {
       input.scrollIntoView(Cu.cloneInto({ block: "nearest", inline: "nearest" }, preferences));
       const box = input.getBoundingClientRect();
@@ -1194,14 +1288,16 @@ export async function startup(): Promise<void> {
     };
     await until(() => !settingsDoc.querySelector('[data-action="refresh-speech-models"]').disabled, "Speech model refresh did not settle");
     await chooseNativeModel(speechModel, speechModels, "s2.1-pro-free"); report.nativeSpeechModelMenuOpened = true;
-    report.speechNativeModelSelection = speechModels.getAttribute("role") === "listbox" && speechModel.value === "s2.1-pro-free" && !saveControl.disabled;
-    speechModel.value = originalSpeechModel; emitInput(speechModel);
+    await waitForSave();
+    report.speechNativeModelSelection = speechModels.getAttribute("role") === "listbox" && speechModel.value === "s2.1-pro-free"
+      && (await loadConfig()).speechProfiles[0].model === speechModel.value;
+    speechModel.value = originalSpeechModel; emitInput(speechModel); await waitForSave();
     doublePointerClick(speechModel);
     await until(() => !speechModel.readOnly, "Double click did not enter speech model editing");
     speechModel.value = "isolated-manual-speech"; emitInput(speechModel);
-    report.speechDoubleClickEdits = !saveControl.disabled;
+    report.speechDoubleClickEdits = !clean();
     emitKey(speechModel, "Escape");
-    report.speechEditingCancelRestoresClean = speechModel.readOnly && speechModel.value === originalSpeechModel && saveControl.disabled;
+    report.speechEditingCancelRestoresClean = speechModel.readOnly && speechModel.value === originalSpeechModel && clean();
     singlePointerClick(settingsDoc.querySelector("#l4r-tab-1"));
     singlePointerClick(settingsDoc.querySelector('[data-action="refresh-translation-models"]'));
     await until(() => !!settingsDoc.querySelector('#l4r-translation-model-catalog button[role="option"][data-value="fast-translation"]'), "Translation model directory did not populate its listbox");
@@ -1209,26 +1305,38 @@ export async function startup(): Promise<void> {
     const translationModel = settingsDoc.querySelector("#l4r-translation-model") as HTMLInputElement, originalTranslationModel = translationModel.value;
     await until(() => !settingsDoc.querySelector('[data-action="refresh-translation-models"]').disabled, "Translation model refresh did not settle");
     await chooseNativeModel(translationModel, translationModels, "fast-translation"); report.nativeTranslationModelMenuOpened = true;
-    report.translationNativeModelSelection = translationModels.getAttribute("role") === "listbox" && translationModel.value === "fast-translation" && !saveControl.disabled;
+    await waitForSave();
+    report.translationNativeModelSelection = translationModels.getAttribute("role") === "listbox" && translationModel.value === "fast-translation"
+      && (await loadConfig()).translationProfiles[0].model === translationModel.value;
     translationModel.value = originalTranslationModel; translationModel.dispatchEvent(new preferences.Event("input", Cu.cloneInto({ bubbles: true }, preferences)));
-    report.modelsUndoRestoresClean = saveControl.disabled && !settingsDoc.querySelector("datalist");
+    await waitForSave();
+    report.modelsUndoRestoresClean = clean() && !settingsDoc.querySelector("datalist");
     translationModel.focus(); emitKey(translationModel, "F2");
     report.translationF2Edits = !translationModel.readOnly;
     translationModel.value = "isolated-manual-translation"; emitInput(translationModel); emitKey(translationModel, "Escape");
-    report.translationEditingCancelRestoresClean = translationModel.readOnly && translationModel.value === originalTranslationModel && saveControl.disabled;
+    report.translationEditingCancelRestoresClean = translationModel.readOnly && translationModel.value === originalTranslationModel && clean();
     const targetLanguage = settingsDoc.querySelector("#l4r-translation-target-language") as HTMLInputElement;
     const excludedLanguages = settingsDoc.querySelector("#l4r-translation-excluded-languages") as HTMLInputElement;
     report.translationLanguageFieldsVisible = !!targetLanguage && !!excludedLanguages && !targetLanguage.closest("details") && !excludedLanguages.closest("details");
     targetLanguage.value = "ja"; targetLanguage.dispatchEvent(new preferences.Event("input", Cu.cloneInto({ bubbles: true }, preferences)));
-    report.translationLanguageEditMarksDirty = !saveControl.disabled;
+    report.translationLanguageEditMarksDirty = !clean();
     targetLanguage.value = "zh"; targetLanguage.dispatchEvent(new preferences.Event("input", Cu.cloneInto({ bubbles: true }, preferences)));
-    report.translationLanguageUndoRestoresClean = saveControl.disabled;
+    report.translationLanguageUndoRestoresClean = clean();
     const glossMode = settingsDoc.querySelector("#l4r-translation-gloss-mode") as HTMLSelectElement;
-    report.glossModeDefaultsToWord = glossMode.value === "word";
+    const preferred = settingsDoc.querySelector("#l4r-preferred-phrases") as HTMLInputElement;
+    const smooth = settingsDoc.querySelector("#l4r-smooth-playback") as HTMLInputElement;
+    report.glossModeDefaultsToWord = glossMode.value === "word" && preferred.parentElement?.hidden;
+    report.smoothPlaybackDefault = smooth.checked && !!settingsDoc.querySelector("#l4r-smooth-playback-help");
+    smooth.click(); await waitForSave();
+    report.strictWaitSaved = !smooth.checked && (await loadConfig()).smoothPlayback === false;
+    smooth.click(); await waitForSave();
     targetLanguage.value = ""; excludedLanguages.value = ""; emitInput(targetLanguage); emitInput(excludedLanguages);
-    report.blankLanguageDefaultsKeepClean = saveControl.disabled;
+    report.blankLanguageDefaultsKeepClean = clean();
     glossMode.value = "phrase"; glossMode.dispatchEvent(new preferences.Event("change", Cu.cloneInto({ bubbles: true }, preferences)));
-    report.phraseModeMarksDirty = !saveControl.disabled;
+    report.phraseModeMarksDirty = !clean() && !preferred.parentElement?.hidden;
+    await waitForSave();
+    preferred.value = "Slip deficit, fault gouge"; emitInput(preferred);
+    await waitForSave(); await captureSettings("translation");
     await chooseNativeModel(translationModel, translationModels, "fast-translation");
     report.pluginIconLoaded = !!settingsDoc.querySelector('.l4r-heading img')?.complete && settingsDoc.querySelector('.l4r-heading img')?.naturalWidth > 0
       && settingsDoc.querySelector('.l4r-heading img')?.src.endsWith("/content/icon.svg");
@@ -1249,13 +1357,13 @@ export async function startup(): Promise<void> {
     copy.click(); await Zotero.Promise.delay(50);
     const toggleShortcut = preferences.document.querySelector('input[data-action="toggle"]') as HTMLInputElement;
     toggleShortcut.dispatchEvent(new preferences.KeyboardEvent("keydown", Cu.cloneInto({ key: "q", altKey: true, bubbles: true, cancelable: true }, preferences)));
-    const save = settingsDoc.querySelector("#l4r-save") as HTMLButtonElement;
+    await waitForSave();
     const hostChinese = /^zh(?:[-_]|$)/i.test(Zotero.locale);
     const automatic = (hostChinese ? zh : en).description.message;
     const override = (hostChinese ? en : zh).description.message;
     setLocale(hostChinese ? "en-US" : "zh-CN");
     report.descriptionIgnoresDraft = addon.description === automatic;
-    save.click();
+    await waitForSave();
     const savedUntil = Date.now() + 3_000; let persisted = await loadConfig();
     while (persisted.speechProfiles.length !== 2 && Date.now() < savedUntil) { await Zotero.Promise.delay(25); persisted = await loadConfig(); }
     report.profileCopyWithoutKey = persisted.speechProfiles.length === 2 && !persisted.speechProfiles[1].key && persisted.speechProfiles[0].key === "sandbox-dummy-fish";
@@ -1265,9 +1373,27 @@ export async function startup(): Promise<void> {
       && JSON.stringify(persisted.translationProfiles[0].excludedLanguages) === '["zh"]';
     report.blankLanguageDefaultsSaved = report.translationLanguagesSaved;
     report.phraseModeSaved = persisted.translationProfiles[0].glossMode === "phrase";
+    report.smoothPlaybackRestored = persisted.smoothPlayback === true;
+    report.preferredPhrasesSaved = persisted.translationProfiles[0].preferredPhrases?.join(",") === "slip deficit,fault gouge";
     report.modelSelectionsSaved = persisted.speechProfiles[0].model === "s2.1-pro-free" && persisted.translationProfiles[0].model === "fast-translation";
-    report.saveDisabledAfterSuccess = saveControl.disabled;
-    report.descriptionFollowsSave = (await AddonManager.getAddonByID(addon.id)).description === override;
+    report.cleanAfterAutosave = clean();
+    report.descriptionFollowsAutosave = (await AddonManager.getAddonByID(addon.id)).description === override;
+    const historyKey = async (shiftKey: boolean) => {
+      settingsLanguage.dispatchEvent(new preferences.KeyboardEvent("keydown", Cu.cloneInto(
+        { key: "z", ctrlKey: true, shiftKey, bubbles: true, cancelable: true }, preferences)));
+      await waitForSave();
+      return loadConfig();
+    };
+    const undone = await historyKey(false);
+    report.keyboardUndo = settingsLanguage.value === originalLocale && (undone.settingsLanguage ?? "auto") === originalLocale
+      && addon.description === automatic && undone.shortcuts.toggle === "Alt+q";
+    const redone = await historyKey(true);
+    report.keyboardRedo = redone.settingsLanguage === (hostChinese ? "en-US" : "zh-CN") && addon.description === override;
+    report.dictionarySettings = !!settingsRoot.querySelector("#l4r-dictionary-mdict")
+      && !!(settingsRoot.querySelector("#l4r-expand-dictionary-audio") as HTMLInputElement)?.checked
+      && !!(settingsRoot.querySelector("#l4r-dictionary-dark-mode") as HTMLInputElement)?.checked
+      && !!settingsRoot.querySelector("#l4r-selection-dictionary") && !!settingsRoot.querySelector("#l4r-dictionary-status")
+      && !!settingsRoot.querySelector("#l4r-dictionary-folder") && !!settingsRoot.querySelector("#l4r-dictionary-accent");
     persisted.settingsLanguage = "auto";
     persisted.activeSpeechProfileId = persisted.speechProfiles[0].id; persisted.shortcuts.toggle = "Alt+R"; await saveConfig(persisted);
     report.descriptionFollowsHost = addon.description === automatic;
@@ -1299,6 +1425,7 @@ export async function startup(): Promise<void> {
     }, "The semantic phrase gloss did not render after the queued animation frame");
     const phraseGloss = controller.adapter!.window.document.querySelector<HTMLElement>(".l4r-gloss");
     report.semanticPhraseGlossShown = !!phraseGloss && !phraseGloss.hidden && phraseGloss.textContent === "[模拟词组义]"
+      && !!phraseGloss.dataset.phrase && !!controller.adapter!.window.document.querySelector(".l4r-phrase-mark")
       && controller.engine!.state.tokenIds.length === 1;
     controller.stop();
     await checkpoint("two-column-and-cross-page-fixture");
@@ -1349,6 +1476,8 @@ export async function startup(): Promise<void> {
     report.toolbarStartupBeforeNativeButtons = !!reopened.controls.closest(".custom-sections")
       && reopened.controls.getBoundingClientRect().right <= appearanceButton.getBoundingClientRect().left;
     restartToolbar.style.width = "";
+    await checkpoint("smooth-playback-clock");
+    await checkSmoothPlayback((layoutReader._window || Zotero.getMainWindow()).document, report);
     const layoutPassed = Object.values(report.layout as Record<string, unknown>).every(value => value !== false);
     report.passed = !!position?.rects?.length && !report.nativeReadAloudActive && report.sourceUnchanged
       && report.pauseClockStable && seen.size >= 20 && wordFrames > 0 && wordRectsVerified > 0 && cardVisible && cardAvoidsCurrentSentence
@@ -1363,10 +1492,13 @@ export async function startup(): Promise<void> {
       && report.svgControlsAccessible && report.translationOnlyCard && report.settingsTabs && report.noRandomCandidateLists
       && report.nativeTranslationBeforeGloss && report.nativeTranslationGlossIdentity && Number(report.nativeTranslationContextChars) <= 2000
       && report.dynamicSplitCtrlClick && report.dynamicSplitEscape && report.splitCloseRestoresPrimary
-      && report.saveInitiallyDisabled && report.noSaveExplanation && report.profileNamesOutsideAdvanced && report.saveEnabledOnEdit && report.saveDisabledAfterUndo
+      && report.keyboardUndo && report.keyboardRedo && report.dictionarySettings
+      && report.smoothPlaybackDefault && report.strictWaitSaved && report.smoothPlaybackRestored && report.preferredPhrasesSaved
+      && report.initialWaitHeld && report.boundedTranslationWait && report.lateTranslationShown && report.nextTranslationCorrect
+      && report.autosaveInitiallyClean && report.noSaveExplanation && report.profileNamesOutsideAdvanced && report.pendingOnEdit && report.cleanAfterRevert
       && report.catalogRefreshKeepsClean && report.speechNativeModelSelection && report.translationNativeModelSelection && report.modelsUndoRestoresClean
-      && report.descriptionIgnoresDraft && report.descriptionFollowsSave && report.descriptionFollowsHost && report.descriptionRemovedOnStop
-      && report.settingsLayout && report.settingsHeaderAligned && report.settingsLanguagePreview && report.pluginIconLoaded && report.saveDisabledAfterSuccess
+      && report.descriptionIgnoresDraft && report.descriptionFollowsAutosave && report.descriptionFollowsHost && report.descriptionRemovedOnStop
+      && report.settingsLayout && report.settingsHeaderAligned && report.settingsLanguagePreview && report.pluginIconLoaded && report.cleanAfterAutosave
       && report.nativeTranslationTargetLanguage && report.translationLanguageFieldsVisible && report.translationLanguageEditMarksDirty && report.translationLanguageUndoRestoresClean
       && report.translationLanguagesSaved && report.excludedLanguageKeepsSpeech && report.excludedLanguageSkipsAllAnalysis && report.excludedLanguageHidesTranslations
       && report.excludedLanguageKeepsGlobalSetting && report.languageOverrideRestoresTranslation && report.pluginAuthorVisible && report.pluginRepositoryVisible
@@ -1377,7 +1509,7 @@ export async function startup(): Promise<void> {
       && report.speechDoubleClickEdits && report.speechEditingCancelRestoresClean && report.translationF2Edits && report.translationEditingCancelRestoresClean
       && report.pluginBrandingVisible;
     report.passed = report.passed && report.selectionSentenceStructure && report.selectionPopupWithinViewport && report.selectionBeforePlaybackWithoutSpeech
-      && report.selectionRepeatReusesCache && report.selectionWordReusesGloss && report.selectionParagraphLogic && report.selectionParagraphWarmsSentences
+      && report.selectionRepeatReusesCache && report.selectionWordReusesGloss && report.selectionWordNavigation && report.selectionParagraphLogic && report.selectionParagraphWarmsSentences
       && report.selectionCloseButton && report.selectionGutterRelease && report.selectionRetryCapturedText && report.selectionRetryKeepsTranslation
       && report.selectionEscapeDiscardsLateAnalysis && report.selectionWarmsPlayback && report.selectionSplitView && report.selectionSplitCleanup;
     report.passed = report.passed && report.selectionToggleSVG && report.selectionTogglePreservesNativeSelection && report.selectionTogglePersistsSettings

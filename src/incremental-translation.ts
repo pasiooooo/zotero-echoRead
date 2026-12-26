@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { phraseIndex } from "./gloss-units";
 import { parseModelJSON, ReasoningBoundary } from "./model-output";
 import type { Gloss, GlossMode, SentenceInsight, SentenceRef } from "./types";
 
@@ -7,16 +8,65 @@ export class GlossAccumulator {
   readonly glosses: Gloss[] = [];
   private readonly indices: Map<string, number>;
   private readonly used = new Set<string>();
-  constructor(sentence: SentenceRef, private readonly mode: GlossMode) {
+  private bySource?: ReturnType<typeof phraseIndex>;
+  constructor(private readonly sentence: SentenceRef, private readonly mode: GlossMode) {
     this.indices = new Map(sentence.tokens.map((token, index) => [token.id, index]));
   }
+  private ids(value: unknown): unknown {
+    if (typeof value !== "string") return value;
+    if (this.mode === "phrase") {
+      const literal = (this.bySource ??= phraseIndex(this.sentence))(value);
+      if (literal) return literal;
+    }
+    if (this.indices.has(value)) return [value];
+    // Split only explicit lists of wire IDs. Never infer a range, a source
+    // occurrence, or the position of an entry from its response order.
+    if (this.mode !== "phrase" || value.length > 128
+      || !/^w\d+(?:(?:\s*[+,/–-]\s*|\s+)w\d+){1,7}$/u.test(value)) return;
+    return value.match(/w\d+/gu);
+  }
   add(entry: any): boolean {
+    // Keyed maps, short wire tuples and legacy objects share all ID checks.
+    if (Array.isArray(entry)) {
+      if (entry.length === 2) entry = { tokenIds: this.ids(entry[0]), meaning: entry[1] };
+      else if (this.mode === "phrase" && entry.length >= 3 && entry.length <= 9) {
+        entry = { tokenIds: entry.slice(0, -1), meaning: entry.at(-1) };
+      } else return false;
+    } else if (entry && typeof entry === "object" && !("tokenIds" in entry)) {
+      const keys = Object.keys(entry);
+      if (keys.length && keys.every(k => this.ids(k) && typeof entry[k] === "string")) {
+        // Reject ambiguous wrappers mixing known and unknown identifiers.
+        let changed = false;
+        for (const id of keys) if (this.add([id, entry[id]])) changed = true;
+        return changed;
+      } else if (keys.length === 2) {
+        const keyed = keys.find(k => this.indices.has(k));
+        const id = entry.id ?? entry.tokenId ?? entry.token_id ?? entry.token ?? entry.ids ?? entry.token_ids;
+        if (id !== undefined && ["meaning", "gloss", "translation"].some(k => Object.hasOwn(entry, k))) {
+          entry = { tokenIds: this.ids(id), meaning: entry.meaning ?? entry.gloss ?? entry.translation };
+        } else if (keyed && Object.hasOwn(entry, "meaning")) {
+          // A few gateways repeat the source under its wire ID. A mismatch
+          // could bind a valid meaning to a different occurrence.
+          const source = this.sentence.tokens[this.indices.get(keyed)!].text;
+          if (entry[keyed] !== source && entry[keyed] !== entry.meaning) return false;
+          entry = { tokenIds: [keyed], meaning: entry.meaning };
+        } else if (typeof entry.id === "string" && typeof entry.text === "string" && this.indices.has(entry.id)) {
+          const source = this.sentence.tokens[this.indices.get(entry.id)!].text;
+          if (entry.text.trim().toLowerCase() === source.trim().toLowerCase()) return false;
+          entry = { tokenIds: [entry.id], meaning: entry.text };
+        } else return false;
+      } else return false;
+    }
     if (!entry || !Array.isArray(entry.tokenIds) || !entry.tokenIds.length || typeof entry.meaning !== "string"
       || !entry.meaning.trim() || entry.meaning.length > 240) return false;
     const ids: unknown[] = entry.tokenIds;
-    if (this.mode === "word" && ids.length !== 1 || ids.length > 1 && ids.length === this.indices.size) return false;
+    if (this.mode === "word" && ids.length !== 1 || ids.length > 8 || ids.length > 1 && ids.length === this.indices.size) return false;
     if (ids.some((id, index) => typeof id !== "string" || !this.indices.has(id) || this.used.has(id)
       || index > 0 && this.indices.get(id)! !== this.indices.get(ids[index - 1] as string)! + 1)) return false;
+    for (let i = 1; i < ids.length; i++) {
+      const right = this.indices.get(ids[i] as string)!, tokens = this.sentence.tokens;
+      if (/[,;:！？，；。：!?]/u.test(this.sentence.text.slice(tokens[right - 1].end, tokens[right].start))) return false;
+    }
     for (const id of ids as string[]) this.used.add(id);
     this.glosses.push({ tokenIds: [...ids] as string[], meaning: entry.meaning.trim() });
     return true;
@@ -25,7 +75,7 @@ export class GlossAccumulator {
 
 type Frame = {
   kind: "object" | "array";
-  role: "root" | "glosses" | "gloss" | "other";
+  role: "root" | "glosses" | "map" | "gloss" | "other";
   phase: "key" | "colon" | "value" | "comma";
   key?: string;
 };
@@ -39,7 +89,7 @@ export class IncrementalTranslation {
   private stack: Frame[] = [];
   private quoted = false;
   private escaped = false;
-  private stringKind: "key" | "translation" | "skip" = "skip";
+  private stringKind: "key" | "translation" | "meaning" | "skip" = "skip";
   private string = "";
   private primitive = false;
   private capture: { depth: number; text: string } | undefined;
@@ -95,7 +145,11 @@ export class IncrementalTranslation {
           this.work.parsedStrings++;
           try { value = JSON.parse(this.string); } catch { value = undefined; }
           if (this.stringKind === "key") { frame.key = typeof value === "string" ? value : undefined; frame.phase = "colon"; }
-          else {
+          else if (this.stringKind === "meaning") {
+            this.work.parsedGlosses++;
+            if (this.accumulator.add([frame.key, value]) && this.rootHasTranslation) this.revision++;
+            frame.phase = "comma";
+          } else {
             if (typeof value === "string" && value.trim() && value.length <= 20_000) {
               if (!this.rootHasTranslation) { this.rootHasTranslation = true; this.translationCount++; }
               this.candidate = { translation: value.trim(), accumulator: this.accumulator };
@@ -111,7 +165,8 @@ export class IncrementalTranslation {
     if (/\s/u.test(c)) { if (this.primitive) { this.primitive = false; frame.phase = "comma"; } return; }
     if (c === '"') {
       this.quoted = true; this.escaped = false;
-      this.stringKind = frame.role === "root" && frame.phase === "key" ? "key"
+      this.stringKind = (frame.role === "root" || frame.role === "map") && frame.phase === "key" ? "key"
+        : frame.role === "map" && frame.phase === "value" ? "meaning"
         : frame.role === "root" && frame.phase === "value" && frame.key === "translation" ? "translation" : "skip";
       this.string = this.stringKind === "skip" ? "" : '"';
       return;
@@ -119,11 +174,11 @@ export class IncrementalTranslation {
     if (c === ":") { frame.phase = "value"; return; }
     if (c === ",") { this.primitive = false; frame.phase = frame.kind === "object" ? "key" : "value"; frame.key = undefined; return; }
     if (c === "{" || c === "[") {
-      const role = frame.role === "root" && frame.key === "glosses" && c === "[" ? "glosses"
-        : frame.role === "glosses" && c === "{" ? "gloss" : "other";
+      const role = frame.role === "root" && frame.key === "glosses" ? (c === "[" ? "glosses" : "map")
+        : frame.role === "glosses" ? "gloss" : "other";
       frame.phase = "comma";
       this.stack.push({ kind: c === "{" ? "object" : "array", role, phase: c === "{" ? "key" : "value" });
-      if (role === "gloss") this.capture = { depth: this.stack.length, text: "{" };
+      if (role === "gloss") this.capture = { depth: this.stack.length, text: c };
       return;
     }
     if (c === "}" || c === "]") {

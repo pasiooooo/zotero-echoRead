@@ -11,7 +11,7 @@ export async function apiJSON(url: string, key: string, signal: AbortSignal, fet
     headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   if (!response.ok) {
-    const error = responseError(response);
+    const error = responseError(response, !!options.diagnostics);
     if (options.diagnostics) {
       try {
         const detail = new TextDecoder().decode(await boundedBytes(response, 16_384)).trim();

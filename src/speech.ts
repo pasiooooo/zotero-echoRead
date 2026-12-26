@@ -1,41 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiEndpoint, boundedBytes, cancelled, HttpError, InvalidReply, responseError, withRetry } from "./http";
-import { synthesize } from "./fish";
+import type { Providers } from "./engine";
+import { FISH_SHORT_TEXT, synthesize } from "./fish";
 import { profileIdentity, type ResolvedVoice } from "./profiles";
 import { realtimeSpeech } from "./realtime";
-import type { Fetcher, SentenceRef, SpeechClip, SpeechProfile } from "./types";
+import type { Fetcher, SpeechClip, SpeechProfile } from "./types";
 
 export function speechIdentity(profile: SpeechProfile, voice: ResolvedVoice): string {
   return JSON.stringify([profileIdentity(profile), profile.model, voice.voiceId, voice.language, voice.version, profile.instructions || ""]);
 }
-export function speechProvider(value: SpeechProfile, selected: ResolvedVoice, fetcher: Fetcher = fetch, options: { selection?: boolean } = {}): (sentence: SentenceRef, signal: AbortSignal) => Promise<SpeechClip> {
+export function speechProvider(value: SpeechProfile, selected: ResolvedVoice, fetcher: Fetcher = fetch, options: { selection?: boolean } = {}): Providers["speech"] {
   const profile: SpeechProfile = JSON.parse(JSON.stringify(value)); const voice = { ...selected };
   const identity = speechIdentity(profile, voice);
-  return async (sentence, signal) => {
+  return async (sentence, signal, stream) => {
     cancelled(signal);
     if (!profile.model || !profile.key) throw new Error("请明确填写语音模型与 API Key／服务令牌。");
     let clip: SpeechClip;
+    let reusableAcrossModes = sentence.text.length <= FISH_SHORT_TEXT;
     if (profile.protocol === "fish") {
       if (new URL(profile.baseUrl).origin !== "https://api.fish.audio") throw new Error("Fish 协议只允许官方 API 地址。");
       if (options.selection) {
-        try { clip = await synthesize(sentence, { key: profile.key, model: profile.model, referenceId: voice.voiceId }, signal, fetcher, { selection: true, language: voice.language }); }
+        try { clip = await synthesize(sentence, { key: profile.key, model: profile.model, referenceId: voice.voiceId }, signal, fetcher, { selection: true, language: voice.language, stream }); }
         catch (error) {
           // Only explicit endpoint-unavailable responses justify losing alignment.
           if (!(error instanceof HttpError) || ![404, 405, 501].includes(error.status)) throw error;
+          reusableAcrossModes = false;
           clip = await withRetry(async requestSignal => {
-          const response = await fetcher("https://api.fish.audio/v1/tts", { method: "POST", redirect: "error", signal: requestSignal,
-            headers: { Authorization: `Bearer ${profile.key}`, "Content-Type": "application/json", model: profile.model },
-            body: JSON.stringify({ text: sentence.text, ...(voice.voiceId ? { reference_id: voice.voiceId } : {}), format: "mp3", mp3_bitrate: 64,
-              latency: "low", chunk_length: 100, condition_on_previous_chunks: false }) });
-          if (!response.ok) throw responseError(response);
-          const type = response.headers.get("Content-Type")?.split(";")[0];
-          if (!type?.startsWith("audio/")) throw new InvalidReply("Fish 发音服务没有返回音频。");
-          const bytes = await boundedBytes(response);
-          if (!bytes.length) throw new InvalidReply("Fish 发音服务返回空音频。");
-          return { audio: new Blob([bytes as BlobPart], { type }), timings: [], granularity: "none" as const };
+            const response = await fetcher("https://api.fish.audio/v1/tts", { method: "POST", redirect: "error", signal: requestSignal,
+              headers: { Authorization: `Bearer ${profile.key}`, "Content-Type": "application/json", model: profile.model },
+              body: JSON.stringify({ text: sentence.text, ...(voice.voiceId ? { reference_id: voice.voiceId } : {}), format: "mp3", mp3_bitrate: 64,
+                latency: "low", chunk_length: FISH_SHORT_TEXT, condition_on_previous_chunks: false }) });
+            if (!response.ok) throw responseError(response);
+            const type = response.headers.get("Content-Type")?.split(";")[0];
+            if (!type?.startsWith("audio/")) throw new InvalidReply("Fish 发音服务没有返回音频。");
+            const bytes = await boundedBytes(response);
+            if (!bytes.length) throw new InvalidReply("Fish 发音服务返回空音频。");
+            return { audio: new Blob([bytes as BlobPart], { type }), timings: [], granularity: "none" as const };
           }, signal);
         }
-      } else clip = await synthesize(sentence, { key: profile.key, model: profile.model, referenceId: voice.voiceId }, signal, fetcher);
+      } else clip = await synthesize(sentence, { key: profile.key, model: profile.model, referenceId: voice.voiceId }, signal, fetcher, { language: voice.language, stream });
     } else if (profile.protocol === "openai-realtime") {
       if (!voice.voiceId) throw new Error("请明确选择 Realtime 音色。");
       clip = await realtimeSpeech(sentence, profile, voice, signal, fetcher);
@@ -75,6 +78,6 @@ export function speechProvider(value: SpeechProfile, selected: ResolvedVoice, fe
         } finally { requestSignal.removeEventListener("abort", cancel); }
       }, signal);
     }
-    return { ...clip, identity };
+    return { ...clip, identity, reusableAcrossModes };
   };
 }

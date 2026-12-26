@@ -100,3 +100,36 @@ it("1.3.0/5 1.3.1/7 case-pronunciation — cached pronunciation follows the new 
     f.service.stop(); expect(f.frames.size).toBe(0);
   }), cases(20));
 });
+
+describe("selection and reading share only identical speech requests", () => {
+  it("remaps reusable short speech from selection to playback", async () => {
+    const f = fixture(), next = target(f.tracking.sentence.text, "other");
+    Object.assign(f.clip, { reusableAcrossModes: true, identity: f.providers.audioScope });
+    await f.service.pronounce(f.tracking.sentence.text, f.providers, vi.fn(), f.tracking);
+    const read = f.service.wrap(f.providers);
+    const clip = await read.speech(next, new AbortController().signal);
+    expect(f.providers.speech).toHaveBeenCalledOnce();
+    expect(clip.timings.map(t => t.tokenIds)).toEqual(next.tokens.map(t => [t.id]));
+    await read.speech({ ...next, tokens: next.tokens.slice(1) }, new AbortController().signal);
+    expect(f.providers.speech).toHaveBeenCalledTimes(2);
+    f.service.clear();
+  });
+  it("remaps a completed listening clip to a different selection and drops it after clear", async () => {
+    const f = fixture(), next = target(f.tracking.sentence.text, "other");
+    Object.assign(f.clip, { reusableAcrossModes: true, identity: f.providers.audioScope });
+    await f.service.wrap(f.providers).speech(f.tracking.sentence, new AbortController().signal);
+    await f.service.pronounce(next.text, f.providers, vi.fn(), { ...f.tracking, sentence: next });
+    expect(f.providers.speech).toHaveBeenCalledOnce();
+    expect(f.tokens).toHaveBeenLastCalledWith([next.tokens[0].id]);
+    f.service.clear();
+    await f.service.pronounce(next.text, f.providers, vi.fn(), { ...f.tracking, sentence: next });
+    expect(f.providers.speech).toHaveBeenCalledTimes(2);
+    f.service.clear();
+  });
+  it("never offers selection-only fallback audio to the listener", async () => {
+    const f = fixture();
+    await f.service.pronounce(f.tracking.sentence.text, f.providers, vi.fn(), f.tracking);
+    await f.service.wrap(f.providers).speech(f.tracking.sentence, new AbortController().signal);
+    expect(f.providers.speech).toHaveBeenCalledTimes(2); f.service.clear();
+  });
+});

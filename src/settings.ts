@@ -174,7 +174,12 @@ async function readConfig(raw: string): Promise<Snapshot> {
     }
     return { config: projectConfig(config), warning: vault.warning };
   }
-  const legacy: Config = { fish: { key: await getKey("fish", vault), model: stored.fish?.model || "", referenceId: stored.fish?.referenceId || "" },
+  const legacy: Config = {
+    translationEnabled: stored.translationEnabled, selectionTranslationEnabled: stored.selectionTranslationEnabled,
+    selectionSpeechEnabled: stored.selectionSpeechEnabled, selectionLocalSpeech: stored.selectionLocalSpeech,
+    selectionDictionaryEnabled: stored.selectionDictionaryEnabled, dictionaryDarkMode: stored.dictionaryDarkMode,
+    expandDictionaryAudio: stored.expandDictionaryAudio, pronunciationDictionary: stored.pronunciationDictionary,
+    fish: { key: await getKey("fish", vault), model: stored.fish?.model || "", referenceId: stored.fish?.referenceId || "" },
     translation: { key: stored.translation?.baseUrl ? await getKey("translation:" + chatEndpoint(stored.translation.baseUrl), vault) : "",
       baseUrl: stored.translation?.baseUrl || "", model: stored.translation?.model || "" }, consented: stored.consented === true };
   const config = upgradeConfig(legacy);
@@ -185,12 +190,23 @@ async function readConfig(raw: string): Promise<Snapshot> {
   for (const profile of profiles(config)) profile.keyEndpoint = profile.baseUrl ? profileIdentity(profile) : undefined;
   return { config, warning: vault.warning };
 }
-export async function saveConfig(value: Config): Promise<void> {
+export async function saveConfig(value: Config, { preserveLocalSpeech = false, baseline }: {
+  preserveLocalSpeech?: boolean; baseline?: ProfileConfig;
+} = {}): Promise<void> {
   // Take the caller's draft now, before any preceding asynchronous write finishes.
   const config = upgradeConfig(value);
   return mutate(async () => {
     const stored = readStored();
     if (stored.schemaVersion != null && stored.schemaVersion !== 2) throw new Error("不支持的配置版本，未覆盖本机设置。");
+    // A draft open in another window may predate the last immediate switch.
+    // Resolve this under the write barrier, after all earlier toggles.
+    if (preserveLocalSpeech) config.selectionLocalSpeech = stored.selectionLocalSpeech ?? config.selectionLocalSpeech;
+    if (baseline) {
+      // Do not revert toolbar switches changed since this pane opened.
+      for (const flag of ["translationEnabled", "selectionTranslationEnabled", "selectionSpeechEnabled"] as const) {
+        if (config[flag] === baseline[flag] && typeof stored[flag] === "boolean") config[flag] = stored[flag];
+      }
+    }
     validate(config);
     credentialWarning = "";
     for (const profile of profiles(config)) {
@@ -200,18 +216,33 @@ export async function saveConfig(value: Config): Promise<void> {
     delete serializable.fish; delete serializable.translation;
     for (const profile of [...serializable.speechProfiles, ...serializable.translationProfiles]) { delete profile.key; delete profile.keyEndpoint; }
     // Stage every credential before the single preference commit, leaving legacy data intact on failure.
-    for (const profile of profiles(config)) if (profile.baseUrl) await putKey(keyName(profile), profile.key);
+    for (const profile of profiles(config)) {
+      if (!profile.baseUrl || !profile.key) continue;
+      const name = keyName(profile);
+      // Editing a display setting must not rewrite or resurrect saved logins.
+      if (baseline && profiles(baseline).some(p => p.id === profile.id && p.baseUrl && keyName(p) === name && p.key === profile.key)) continue;
+      await putKey(name, profile.key);
+    }
     Services.prefs.setStringPref(PREF, JSON.stringify(serializable));
   });
 }
-let toggleWrite: Promise<void> = Promise.resolve();
-function setTranslationToggle(field: "translationEnabled" | "selectionTranslationEnabled" | "selectionSpeechEnabled", enabled: boolean): Promise<void> {
-  const write = toggleWrite.then(async () => { const config = await loadConfig(); config[field] = enabled; await saveConfig(config); });
-  toggleWrite = write.catch(() => {}); return write;
+// Apply just one saved flag inside the same write barrier as full saves.
+// Never persist an open preferences draft or rewrite credentials for a toggle.
+function setToggle(field: "translationEnabled" | "selectionTranslationEnabled" | "selectionSpeechEnabled" | "selectionLocalSpeech", enabled: boolean): Promise<void> {
+  return mutate(async () => {
+    const stored = readStored();
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)
+      || stored.schemaVersion != null && stored.schemaVersion !== 2) throw new Error("不支持的配置版本，未覆盖本机设置。");
+    if (stored.schemaVersion === 2) validate({ ...defaultConfig(), ...stored });
+    // Preserve the historical independent selection setting on its first write.
+    if (field === "translationEnabled") stored.selectionTranslationEnabled ??= stored.translationEnabled !== false;
+    Services.prefs.setStringPref(PREF, JSON.stringify({ ...stored, [field]: enabled }));
+  });
 }
-export const setTranslationEnabled = (enabled: boolean): Promise<void> => setTranslationToggle("translationEnabled", enabled);
-export const setSelectionTranslationEnabled = (enabled: boolean): Promise<void> => setTranslationToggle("selectionTranslationEnabled", enabled);
-export const setSelectionSpeechEnabled = (enabled: boolean): Promise<void> => setTranslationToggle("selectionSpeechEnabled", enabled);
+export const setTranslationEnabled = (enabled: boolean): Promise<void> => setToggle("translationEnabled", enabled);
+export const setSelectionTranslationEnabled = (enabled: boolean): Promise<void> => setToggle("selectionTranslationEnabled", enabled);
+export const setSelectionLocalSpeech = (enabled: boolean): Promise<void> => setToggle("selectionLocalSpeech", enabled);
+export const setSelectionSpeechEnabled = (enabled: boolean): Promise<void> => setToggle("selectionSpeechEnabled", enabled);
 export async function removeProfileCredentials(profile: Profile): Promise<void> {
   const name = keyName(profile);
   return mutate(async () => {

@@ -154,7 +154,7 @@ export function fragmentSentence(fragment: SelectionFragment): SentenceRef {
   const text = sentence.text.slice(start, end).trim();
   const id = `${sentence.id}:selection:${start}-${end}`;
   const tokens = wordTokens(id, text, selectionWords(text));
-  return { ...sentence, id, text, tokens, paragraphStart: sentence.paragraphStart + start, units: sentence.units.slice(start, end) };
+  return { ...sentence, id, text, tokens, selectionFragment: true, paragraphStart: sentence.paragraphStart + start, units: sentence.units.slice(start, end) };
 }
 
 /** Canonical PDF offsets establish both edges; punctuation alone cannot prove a full sentence. */

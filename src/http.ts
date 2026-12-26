@@ -4,6 +4,19 @@ export class HttpError extends Error {
 }
 export class InvalidReply extends Error {}
 
+// A provider's retry window applies to both HTTP and playback-level retries.
+// Long cooldowns stay visible instead of being shortened into an early retry.
+export function canRetry(error: unknown): boolean {
+  if (!(error instanceof HttpError)) return true;
+  return error.retryAfter <= 60_000 && ([408, 425, 429].includes(error.status)
+    || error.status >= 500 && error.status < 600 && ![501, 505, 511].includes(error.status));
+}
+export function discardBody(source?: { cancel(): Promise<unknown> } | null): void {
+  // Cancelling a reader can wait forever on a stalled peer or another
+  // consumer of a tee. Cleanup must not hold a completed answer hostage.
+  try { void source?.cancel().catch(() => {}); } catch { /* already closed */ }
+}
+
 export function cancelled(signal: AbortSignal): void {
   if (signal.aborted) throw new Error("Request cancelled");
 }
@@ -19,7 +32,7 @@ export function delay(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export async function withRetry<T>(fn: (signal: AbortSignal) => Promise<T>, signal: AbortSignal,
-  options: { delayMs?: number; timeoutMs?: number; attempts?: 1 | 2 } = {}): Promise<T> {
+  options: { delayMs?: number; timeoutMs?: number; attempts?: 1 | 2; retry?: () => boolean } = {}): Promise<T> {
   const attempts = options.attempts ?? 2;
   for (let attempt = 0; attempt < attempts; attempt++) {
     let retryDelay = options.delayMs ?? 800;
@@ -43,7 +56,7 @@ export async function withRetry<T>(fn: (signal: AbortSignal) => Promise<T>, sign
     }
     catch (error) {
       cancelled(signal);
-      if (attempt + 1 >= attempts || error instanceof HttpError && error.status !== 429 && error.status < 500) throw error;
+      if (attempt + 1 >= attempts || !canRetry(error) || options.retry?.() === false) throw error;
       if (error instanceof InvalidReply) retryDelay = 0;
       if (error instanceof HttpError) retryDelay = Math.min(60_000, Math.max(retryDelay, error.retryAfter));
     } finally {
@@ -71,14 +84,17 @@ export function apiEndpoint(baseUrl: string, path: string): string {
 }
 export const chatEndpoint = (baseUrl: string) => apiEndpoint(baseUrl, "/chat/completions");
 export const modelsEndpoint = (baseUrl: string) => apiEndpoint(baseUrl, "/models");
-export function responseError(response: Response): HttpError {
+export function responseError(response: Response, readDetails = false): HttpError {
+  if (!readDetails) discardBody(response.body);
   const raw = response.headers.get("Retry-After");
   const seconds = raw ? Number(raw) : 0;
   const after = Number.isFinite(seconds) ? seconds * 1000 : Math.max(0, Date.parse(raw || "") - Date.now());
   return new HttpError(response.status, Number.isFinite(after) ? after : 0);
 }
 export async function boundedBytes(response: Response, limit = 32 * 1024 * 1024): Promise<Uint8Array> {
-  if (Number(response.headers.get("Content-Length")) > limit) throw new InvalidReply("API response exceeds the memory budget");
+  if (Number(response.headers.get("Content-Length")) > limit) {
+    discardBody(response.body); throw new InvalidReply("API response exceeds the memory budget");
+  }
   if (!response.body) throw new InvalidReply("API returned no body");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = []; let size = 0;
@@ -90,7 +106,7 @@ export async function boundedBytes(response: Response, limit = 32 * 1024 * 1024)
       if (size > limit) throw new InvalidReply("API response exceeds the memory budget");
       chunks.push(value);
     }
-  } finally { await reader.cancel().catch(() => {}); }
+  } finally { discardBody(reader); }
   const bytes = new Uint8Array(size); let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
   return bytes;

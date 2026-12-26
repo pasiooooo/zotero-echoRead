@@ -1,64 +1,201 @@
 # Zotero EchoRead
 
-[中文](#readme-zh) · [English](#readme-en) · [下载插件 / Download XPI][releases] · [更新日志 / Changelog](CHANGELOG.md)
+[中文](#readme-zh) · [English](#readme-en) · **[下载 2.0.0 / Download XPI][xpi]** · [所有版本 / Releases][releases] · [更新日志 / Changelog](CHANGELOG.md)
+
+**在 Zotero 里听读 PDF，读到哪一句，就看到哪一句的翻译。**
+
+Listen to a PDF in Zotero and see each sentence’s translation as you hear it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo/listening-dark.png">
+  <img src="docs/demo/listening-light.png" alt="EchoRead 在 PDF 中逐词高亮，显示 take into account 的短语释义和当前句译文。EchoRead highlights the current word and shows the phrase meaning and sentence translation.">
+</picture>
 
 <a id="readme-zh"></a>
 
 ## 中文
 
-在 Zotero 的 PDF 阅读器里，按 `Alt+R` 从当前句开始朗读。启用听读翻译后，读到哪一句，就同步显示哪一句的译文。遇到长句，选中原文就能看到句子成分、词组释义和整句翻译。选中一段时，浮窗会标出各句在段落中的作用。
+按 `Alt+R` 开始听读。上图读到 `into` 时，EchoRead 把 `take into account` 合起来解释为「把……考虑在内」，下方保留整句译文。想细看一个词，双击就能查本地词典。遇到长句或整段文字，拖选原文可看句子成分或段落结构。
 
-![在 Zotero 中选中一句英文，原文下方按主语、谓语和介词短语对齐显示中文释义与整句译文。](docs/demo/selection-sentence.png)
+> 本页截图来自 Zotero 11，使用自制 PDF 和预设译文。逐词跟随需要语音服务提供可用的时间戳。实际音质、翻译和等待时间取决于所选服务。
 
-两张演示图均来自 Zotero 11，使用自制 PDF 和预设的示例译文。实际翻译、音质和同步效果取决于你选用的服务。
+### 安装与升级
 
-### 安装与首次配置
+支持 **Zotero 10.0.7 至 11.x**。请使用能选中文字的 PDF，扫描件需要先有文字层。
 
-需要 **Zotero 10.0.7 至 11.x**，以及有可选文字的 PDF。插件不附带服务账号、API Key 或语音模型。
+1. [下载 Zotero-EchoRead-2.0.0.xpi][xpi]。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」。
+2. 打开「设置 → Zotero EchoRead」。右上角的「界面语言」可跟随 Zotero，或选择简体中文、English。插件管理器中的描述随之更新，译文语言另设。
+3. 按下表选择需要的功能。使用外部服务前，在「阅读 → 服务发送范围」查看并确认要发送的内容。**只查本地词典无需服务账号或 API Key。**
 
-1. 从 [Releases][releases] 下载 `.xpi`。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」。
-2. 打开「设置 → Zotero EchoRead」。在「阅读 → 服务发送范围」查看会发送哪些内容，确认后再启用服务。右上角的「设置语言」可跟随 Zotero 或选择简体中文、English，不影响译文语言。
-3. **只想查词或翻译**，在「翻译」填入兼容 OpenAI Chat Completions 的服务地址、API Key 和模型。在「阅读」中关闭「仅划选时自动发音」即可静默查词。
-4. **想听读**，在「语音」选择下表中的一种协议，填入对应配置，选择音色。只听原文时可在「翻译」页关闭「听读时显示上下文翻译与词义」。
-5. 点击页尾「保存」应用所有标签页的更改。插件管理器中的 EchoRead 描述也会随设置语言更新。
-
-从使用占位更新地址的旧版升级，请手动安装一次公开版 XPI。插件 ID 保持不变，后续版本通过[更新清单][updates]检查更新。
-
-| 语音服务 | 配置和跟随方式 |
+| 想做什么 | 如何设置 |
 | --- | --- |
-| Fish Audio | 填写密钥和模型，获取音色后按语言选择。服务提供有效时间戳时可逐词或按短语跟随。 |
+| 边听边看翻译 | 在「语音」配置服务和音色。在「翻译」填入兼容 OpenAI Chat Completions 的服务地址、密钥与模型，开启「听读时显示上下文翻译与词义」。 |
+| 只听原文 | 配置语音服务，关闭「听读时显示上下文翻译与词义」。 |
+| 看语境释义、句法或段落结构 | 配置翻译服务，开启「翻译 → 鼠标划词翻译与结构分析」。静默查词时关闭「阅读 → 仅划选时自动发音」。 |
+| 离线查词和听发音 | 关闭「鼠标划词翻译与结构分析」，在「阅读 → 划选与查词」打开「显示本地词典释义」并选词典。要听发音，开启「仅划选时自动发音」和「本机快读」。 |
+
+**从 1.5.2 升级**可直接覆盖安装，原有服务配置保留。2.0 新增的「本机快读」默认开启。若希望划词也用原来的语音服务，在「阅读 → 划选与查词」关闭它即可。连续听读始终使用所选语音服务。旧版若使用占位更新地址，手动安装一次即可切换到[公开更新清单][updates]。
+
+### 听读与快捷键
+
+| 默认操作 | 听读中或已暂停 | 单独划词时 |
+| --- | --- | --- |
+| `Alt+R` | 开始、暂停或继续 | 从选区所在句开始听读 |
+| `[` / `]` | 上一句 / 下一句 | 上一个 / 下一个词或词组，选区和释义一起更新 |
+| `'` | 重听当前句 | 重听当前选区 |
+| `Ctrl` + 单击 | 跳到点击的句子 | — |
+| `Esc` | 先关闭浮窗，再停止听读 | 结束查词 |
+
+没有选区时，`Alt+R` 从当前可见正文开始。**优先流畅播放**默认开启。启用听读翻译后，首句、手动跳转和重听会等译文。自动续读时，音频就绪后最多再等 1.5 秒。迟到的译文只会补到仍在读的那一句。需要每句都等译文时，在「翻译」关闭此选项。
+
+在「翻译 → 词义模式」选择按词或词组显示释义。试着在 `Our models take into account the effects of temperature on rock deformation.` 中选中 `models`，然后按 `]`。
+
+| 词义模式 | 选中的原文 |
+| --- | --- |
+| 单个词（默认） | `take` |
+| 允许按语义组合词组 | `take into account` |
+
+手动选中已识别的完整短语，本次查词也会按词组移动。导航复用本地匹配和已有释义，无需额外请求模型来决定移动几词。
+
+「优先合并的短语」可以留空。插件用 [WordNet 3.0][wordnet] 的 14,859 条英文多词表达、常见词形、学术术语和段内定义的缩写识别短语。翻译模型也可以在同一次请求中补充组合。需要优先识别专业术语时，可填 `dynamic rupture front, calibration drift`。每套翻译配置最多 64 个短语，每个 2–8 词、最长 96 字符。只合并当前句中连续出现的原文，未匹配的自定义短语留在本机。
+
+### 本地词典和发音
+
+**连接词典**　先在「阅读 → 划选与查词」打开「显示本地词典释义」（默认关闭）。支持[欧路词典可导入的 MDict 格式][eudic]，词典和录音需自行提供。
+
+1. 点「选文件夹」，选择直接包含 `.mdx` 的目录。若有多个词典，点「选词典」指定 `.mdx`。仅有 MDX 也可查文字。
+2. 插件优先配对同名 `.mdd`。目录里只有一对 MDX 和 MDD 时，文件名可以不同。也可以通过「配套 MDD」单独指定资源文件。
+3. 查看文件名、样本词条和录音检测结果。选错目录时会保留原词典。更换磁盘文件后点「重新检测」。样本检测通过不代表每个词都有录音。
+
+**查词**　有词条时，它会显示在语境翻译上方。未收录时自动隐藏，翻译和发音按各自设置继续。只开本地查词时，未命中不弹空窗，仍可用 `[` 和 `]` 继续移动。关闭「显示本地词典释义」会收起相关选项，已选词典的录音仍可用于本机快读。
+
+**听发音**　划选英文单词时，本机快读先找词典录音。「尝试其他口音和词形」默认开启。若首选美音而词典只收英音，会播放英音。若选中 `studies` 而只有 `study` 的录音，会播放 `study`，并在浮窗标明实际词头和口音。关闭此选项后只按原词匹配录音文件名。没有可用录音或选中多个词时使用系统本地语音，需要安装对应语言的语音包。
+
+<details>
+<summary>词典样式、朗文交互与自备录音</summary>
+
+- 请保留词典附带的样式、字体和图片等本地文件。词条在隔离视图中显示，支持本地词条跳转和返回。「词典自适应深色模式」默认跟随 Zotero，关闭后保留词典原配色。
+- 朗文 LDOCE5++ 支持展开词族、语料、搭配和同义词，切换中文与放大插图。开启划选发音和本机快读后可点击音标。有英美两套录音时，连续点击会从首选口音开始交替播放。
+- 插件不执行词典自带脚本，也不加载词条中的远程资源。不同版本的样式和交互可能有差异。目前不支持 L2D、BGL。部分受限词典或缺少词头录音的版本可能无法使用。
+- 也可用「选文件夹」连接按小写单词命名的录音，例如 `water.mp3`、`us/water.mp3` 或 `uk/water.ogg`。支持 MP3、OGG、WAV、M4A，单条不超过 1 MiB，能否播放取决于 Zotero 的解码器。
+
+</details>
+
+### 划选翻译与结构分析
+
+拖选完整句子，按原文位置查看句子成分、各部分含义和整句翻译。
+
+![选中一个英文句子，查看主语、谓语和介词短语及其对应释义。](docs/demo/selection-sentence.png)
+
+选中一段，可查看各句在段落中的作用和整段译文。
+
+![段落分析标出背景、观点、问题和目的，并在下方显示整段翻译。](docs/demo/selection-paragraph.png)
+
+### 服务与设置
+
+| 语音服务 | 设置与跟随方式 |
+| --- | --- |
+| Fish Audio | 配置密钥、模型和音色。返回有效时间戳时支持逐词高亮和短语释义。常速且支持 MP3 分帧解码时可边接收边播放。 |
 | OpenAI Realtime | 选择 Realtime 协议、模型和音色，按句跟随。 |
 | OpenAI-compatible Speech | 使用兼容 `/audio/speech` 的服务，按句跟随。 |
-| IndexTTS | 自行部署 [IndexTTS bridge](services/index-bridge/README.md)，配置令牌、模型和获授权的参考音色，按句跟随。 |
+| IndexTTS | 自行部署 [IndexTTS bridge][bridge]，配置令牌、模型和获授权的参考音色，按句跟随。 |
 
-语音与翻译可分别保存多套配置。单击模型框选择模型，双击或按 `F2` 手动输入。切换服务地址后需重新填写对应密钥。
-
-### 阅读操作
-
-| 操作 | 默认按键或手势 |
-| --- | --- |
-| 开始或暂停 | `Alt+R`。有选区时从对应句开始，否则从当前可见正文开始。 |
-| 上一句、下一句、重听 | `[`、`]`、`'` |
-| 跳到指定句 | 听读期间按住 `Ctrl`，单击原文 |
-| 查词、看语法或段落结构 | 双击单词，或拖选句子、段落 |
-| 关闭浮窗或停止听读 | `Esc` 优先关闭浮窗，再按一次停止听读 |
-
-- 「听读翻译」「划词翻译」「仅划选时自动发音」可以分别开关。关闭划词翻译后，单独划选仍可能发音。发音默认跳过中文，留空「不发音的语言」可允许所有语言。
-- 翻译目标和排除的文献语言默认都是 `zh`。中文文献默认跳过翻译。需要繁体中文译文时可把目标改成 `zh-Hant`。
-- 一次最多划选 6,000 个字符，单独发音最多 4,096 个字符。语法分析只处理完整句子。部分请求失败时，点击「重试」可保留已经得到的结果。
-- 没有响应时，先确认 PDF 可选中文字，再检查服务发送范围、语言排除项、模型和密钥。扫描件需要可用的文字层。
-
-![选中一个段落后，原文下方显示背景、观点、问题和目的，底部显示整段翻译。](docs/demo/selection-paragraph.png)
+- 语音和翻译可以分别保存多套配置。单击模型框选择模型，双击或按 `F2` 手动输入。切换服务地址后需要重新填写对应密钥。
+- 设置自动保存。当前设置页用 `Ctrl+Z` 撤销，`Ctrl+Shift+Z` 或 `Ctrl+Y` 重做，macOS 使用 `⌘`。正在编辑的文字优先使用输入框撤销。最多保留 30 步，关闭设置页即清空，历史不含密钥。
+- 默认译为简体中文，中文文献默认跳过翻译。目标语言可设为 `en`、`ja` 或 `zh-Hant`。划选发音默认跳过中文，清空「不自动发音的语言」可允许所有语言。
+- 划选翻译最多 6,000 个字符，单独发音最多 4,096 个字符。部分请求失败时可点「重试」，保留已有结果。没有响应时请检查 PDF 文字层、服务发送范围、语言排除项、模型与密钥。
 
 ### 数据与隐私
 
-- 朗读会向所选语音服务发送当前句及预取的后续句子。单独划选发音仅发送选中的文字。声音由 AI 合成。
-- 翻译与结构分析会按功能发送目标文字、相邻上下文和词表。整段翻译本身只发送选区，分析和后续逐句预取可另发请求。关闭浮窗后，已经开始的预取仍可能继续。外部服务可能按用量收费。
-- 密钥保存在本机登录管理器中。登录管理器不可用时，插件会提示密钥仅在当前会话有效。提交问题前请检查截图和复制的诊断信息，移除文献原文、模型返回和个人信息。
+- 插件在本机保存词典路径和口音偏好，不上传词典正文、样式或录音。离线查词请按上表关闭划词翻译，并关闭自动发音或使用本机快读。
+- 连续听读向语音服务发送当前句及预取的后续句。关闭本机快读后，单独划选发音会把所选文字发给语音服务。服务朗读使用 AI 合成语音。
+- 翻译和分析可能发送原文、相邻上下文与词表。整段翻译只发送选区，结构分析和逐句预取可另发请求。关闭浮窗后，已开始的预取仍可能继续。同一文献相同位置的查词和近期重听可复用内存中的结果。外部服务可能按用量收费。
+- 密钥存入本机登录管理器，不可用时会提示仅当前会话有效。分享截图或诊断信息前，请移除文献原文、服务返回和个人信息。
 
-### 开发
+<a id="readme-en"></a>
 
-使用 Node.js 22.12+ 和 Python 3，CI 使用 Node.js 24。`npm run check` 包括类型检查和自动测试。`npm run test:bridge` 用模拟服务测试可选桥接程序。
+## English
+
+Press `Alt+R` to listen while you read. In the screenshot above, EchoRead highlights `into`, explains `take into account` as one phrase and keeps the whole sentence’s translation in view. Double-click a word for a dictionary entry, select a sentence to explore its grammar or select a paragraph to see how the argument develops.
+
+The screenshots show Zotero 11 with a synthetic PDF and sample translations. Word tracking requires timestamps from the speech provider. Translation quality, latency and voice quality depend on your services.
+
+### Install and upgrade
+
+1. Use **Zotero 10.0.7 through 11.x** and a PDF with selectable text. [Download Zotero-EchoRead-2.0.0.xpi][xpi]. Open Tools → Plugins → gear menu → Install Plugin From File.
+2. Open Settings → Zotero EchoRead. **Interface language** controls the settings and the description in the plugin manager. Choose English, Simplified Chinese or Follow Zotero. The translation target is separate. Some reader controls and service messages remain in Chinese.
+3. Choose a workflow below. Before using external services, review **Reading → Data sharing** and opt in. **Offline dictionary lookup needs no account or API key.**
+
+| Goal | Setup |
+| --- | --- |
+| Listen with translations | Choose a provider and voice in **Speech**. In **Translation**, enter a Chat Completions-compatible endpoint, API key and model. Enable **Show translations and word meanings while reading**. |
+| Listen without translation | Configure **Speech** and turn off **Show translations and word meanings while reading**. |
+| Translate and analyze a selection | Configure **Translation** and enable **Translate and analyze selected text**. For silent lookup, turn off **Reading → Speak selected text**. |
+| Look up words offline | Turn off **Translate and analyze selected text**. Enable **Reading → Selection and dictionary → Show local dictionary entries** and select a dictionary. For pronunciation, turn on **Speak selected text** and **Use a local voice**. |
+
+**Upgrading from 1.5.2** keeps your profiles. The new **Use a local voice** option is on by default. Turn it off under **Reading → Selection and dictionary** to use your speech provider for selections and replays. Continuous reading always uses the selected speech profile. Older builds with a placeholder update address need one manual installation to switch to the [public update feed][updates].
+
+### Listening and shortcuts
+
+| Default | Playing or paused | Looking up a selection |
+| --- | --- | --- |
+| `Alt+R` | Start, pause or resume | Start reading at the selected sentence |
+| `[` / `]` | Previous / next sentence | Select and look up the previous / next word or phrase |
+| `'` | Repeat the sentence | Replay the selection |
+| `Ctrl` + click | Jump to that sentence | — |
+| `Esc` | Close a popup first, then stop | End lookup |
+
+Without a selection, playback starts at the visible text. When reading translation is enabled, the first sentence, jumps and replays wait for translation. **Prioritize smooth playback** is on by default. On automatic advance, ready audio waits up to 1.5 seconds. A late translation appears only while its sentence is current. Turn the option off under **Translation** to wait every time.
+
+**Try phrase mode.** In `Our models take into account the effects of temperature on rock deformation.`, select `models` and press `]`. With **Translation → Word meanings → Single words** (the default), you land on `take`. Choose **Allow meaningful phrases** to select `take into account`. Selecting a recognized phrase manually also enables phrase navigation for this lookup. Navigation uses local matches and existing meanings without an extra model request.
+
+Leave **Preferred phrases** empty for automatic matching. EchoRead uses 14,859 English expressions from [WordNet 3.0][wordnet], inflected forms, built-in terms and initialisms defined in the paragraph. The model can identify additional phrases in the same translation request. To prioritize your terms, enter a list such as `dynamic rupture front, calibration drift`. Each profile accepts up to 64 phrases of 2–8 words and up to 96 characters each. Only contiguous matches are grouped. Unmatched custom phrases stay local.
+
+### Local dictionaries and pronunciation
+
+**Connect your files.** Enable **Show local dictionary entries** (off by default) in **Reading → Selection and dictionary**. EchoRead supports the [MDict format accepted by Eudic][eudic]. You supply the dictionary and recordings.
+
+1. Choose **Folder…** for a directory containing an `.mdx` file. Use **MDX…** to choose from multiple dictionaries. An MDX alone can provide text.
+2. EchoRead pairs an `.mdd` with the same name or the only MDX/MDD pair in a folder, even if their names differ. You can also select a companion archive with **MDD…**.
+3. Check the filenames, sample lookup and recording status. A failed selection keeps your previous dictionary. Use **Recheck** after replacing files. Individual words may still lack entries or recordings.
+
+**Look up a word.** Entries appear above the contextual translation. A missing entry leaves translation and speech intact. In dictionary-only mode there is no empty popup, and `[` and `]` still work. Turning off **Show local dictionary entries** hides the related controls and keeps your recordings available to the local voice.
+
+**Listen to a word.** With **Use a local voice** enabled, English words use dictionary recordings first. **Try other accents and word forms** is on by default. A British clip can play if you requested American and only British is available. If only `study` has a recording for `studies`, the popup identifies the recorded headword and accent. Turn this option off to match filenames to the selected word only. Missing clips and longer selections use an installed system voice for the language.
+
+<details>
+<summary>Dictionary appearance, Longman features and folders of recordings</summary>
+
+- Keep the dictionary’s styles, fonts and images with the index. An isolated view supports local cross-references and back navigation. **Adapt dictionary to dark mode** follows Zotero by default. Turn it off for the original colors.
+- For LDOCE5++, expand word families, corpus examples, collocations and thesaurus sections, show Chinese or enlarge illustrations. Enable selection speech and local voice to play recordings by clicking the phonetics. Successive clicks alternate available US and UK recordings, starting with your preferred accent.
+- EchoRead does not run dictionary scripts or load remote assets from entries. Other editions may look or behave differently. L2D and BGL are unsupported. Restricted files and editions without headword recordings may have limited functionality.
+- **Folder…** also accepts lowercase audio filenames such as `water.mp3`, `us/water.mp3` and `uk/water.ogg`. MP3, OGG, WAV and M4A are supported up to 1 MiB per recording, subject to Zotero’s decoders.
+
+</details>
+
+### Services and settings
+
+- **Fish Audio** supports word highlights and phrase meanings with usable timestamps. Normal-speed playback can start as audio arrives when MP3 frame decoding is available. **OpenAI Realtime**, **OpenAI-compatible Speech** (`/audio/speech`) and a self-hosted [IndexTTS bridge][bridge] follow sentences. Use reference voices you have permission to use.
+- Keep multiple speech and translation profiles. Click a model field to select a model, or double-click or press `F2` to type one. Changing an endpoint requires re-entering the key.
+- Changes save automatically. Press `Ctrl+Z` to undo, `Ctrl+Shift+Z` or `Ctrl+Y` to redo (use `⌘` on macOS). Unfinished text edits use the input’s undo. The pane keeps up to 30 changes until it closes. Keys are excluded.
+- Translation defaults to Simplified Chinese and skips Chinese documents. Set **Translate into** to a code such as `en`, `ja` or `zh-Hant`. Selection speech skips Chinese by default. Clear **Skip speech for** to allow all languages.
+- Selection translation accepts up to 6,000 characters. Standalone pronunciation accepts up to 4,096. Retry a failed section without losing available results. If nothing happens, check the PDF text layer, data sharing, excluded languages, model and credentials.
+
+### Data and privacy
+
+EchoRead stores dictionary paths and your accent preference locally. It does not upload dictionary entries, styles or recordings. For offline lookup, turn off selection translation and either disable selection speech or use a local voice.
+
+Speech services receive the current sentence and prefetched sentences for AI narration. Standalone pronunciation sends the selection to the provider only with local speech off. Translation and analysis may send text, nearby context and vocabulary. Paragraph translation sends the selection itself. Analysis and sentence prefetching can make separate requests. Prefetching may continue after a popup closes. Recent lookups in the same context and nearby replays can reuse in-memory results. Provider charges may apply.
+
+Keys use the local login manager, with a session-only fallback. Remove document text, model output and personal information before sharing screenshots or diagnostics.
+
+<a id="development"></a>
+
+## 开发与验证 / Development
+
+使用 Node.js 22.12+ 和 Python 3，CI 使用 Node.js 24。`npm run check` 执行类型检查和自动测试，`npm run test:bridge` 用模拟服务测试可选桥接程序。
+
+Use Node.js 22.12+ and Python 3. CI uses Node.js 24. Run the type checks, unit tests and optional bridge tests before building.
 
 ```sh
 npm ci
@@ -67,35 +204,9 @@ npm run test:bridge
 npm run build
 ```
 
-构建生成 `build/` 下的 XPI、对应源码 ZIP 和 SHA-256 校验文件，并更新根目录的 `updates.json`。新增或移除仓库文件时同步检查 [源码包清单](scripts/source-files.txt)。`npm run test:native` 使用独立的 Zotero 配置、临时文库、合成 PDF 和模拟服务，会测试系统剪贴板复制操作。可用 `ZOTERO_BIN` 指定 Zotero 可执行文件。
+构建产物包括 `build/` 中的 XPI、源码 ZIP 和 `SHA256SUMS.txt`，并更新根目录的 `updates.json`。增删文件时同步维护[源码包清单][inventory]。`npm run test:native` 使用独立 Zotero 配置、临时文库、合成 PDF 和模拟服务，复制测试会写入系统剪贴板。可用 `ZOTERO_BIN` 指定程序路径。
 
-<a id="readme-en"></a>
-
-## English
-
-EchoRead reads PDFs aloud in Zotero. Turn on translations to see each sentence’s translation as you hear it. Double-click a word for its meaning in context. Select a sentence to see how the phrases fit together, or select a paragraph to see what each sentence contributes. The screenshots above use a synthetic PDF and sample responses in Zotero 11. The settings pane follows Zotero or lets you choose English or Simplified Chinese. Reader controls and some service messages remain in Chinese.
-
-### Install and configure
-
-1. Use **Zotero 10.0.7 through 11.x** and a PDF with selectable text. Download the `.xpi` from [Releases][releases]. In Zotero, open Tools → Plugins → gear menu → Install Plugin From File.
-2. Open Settings → Zotero EchoRead. Select English in **Settings language** (设置语言) if needed. Under **Reading → Data sharing**, check what is sent to the selected services and opt in if you agree.
-3. For translation only, configure a Chat Completions-compatible endpoint, API key and model in **Translation**. For silent lookups, turn off **Speak selected text** in **Reading**.
-4. For listening, use **Speech** to choose Fish Audio, OpenAI Realtime, an OpenAI-compatible speech endpoint or a separately hosted [IndexTTS bridge](services/index-bridge/README.md). Pick a voice. For speech alone, turn off **Show translations and word meanings while reading** in **Translation**. Fish Audio can follow words or phrases when it provides usable timestamps. The other protocols follow sentences.
-5. Click **Save** at the bottom to apply changes across all tabs. The plugin manager description updates as soon as you save the settings language. Your translation target stays the same.
-
-Older builds with a placeholder update address require one manual installation. The add-on ID is unchanged. Future releases use the [update feed][updates].
-
-### Read and translate
-
-Press `Alt+R` to start or pause. Use `[` and `]` to move between sentences, `'` to repeat and `Ctrl` + click to jump. `Esc` closes the popup first and then stops playback. Reading translation, selection translation and automatic selection speech have separate switches.
-
-Translation defaults to Simplified Chinese. Chinese documents are excluded from translation by default. Set the target language to a code such as `en`, `ja` or `zh-Hant`. Selection translation accepts up to 6,000 characters. Standalone pronunciation accepts up to 4,096. For partial failures, retry the failed section without selecting the text again.
-
-### Data and development
-
-You supply the services and credentials. AI speech providers receive sentences, including prefetched ones, or the selected text for standalone pronunciation. Translation and analysis can send text, surrounding context and word lists. Prefetching may continue after you close a popup. Provider charges may apply. Keys use the local login manager, with a session-only fallback. Remove document text, model output and personal information from diagnostics before sharing.
-
-Use Node.js 22.12+ and Python 3. Run the commands in the development section above. The build writes the XPI, matching source archive and checksums under `build/` and refreshes `updates.json`. Review [the source inventory](scripts/source-files.txt) when adding or removing files. Optional native tests launch a separate Zotero profile and exercise clipboard operations with synthetic content.
+The build writes the XPI, source ZIP and `SHA256SUMS.txt` under `build/` and updates `updates.json`. Keep the [source inventory][inventory] in sync when adding or removing files. `npm run test:native` uses a separate Zotero profile, temporary library, synthetic PDF and mock services. Its copy tests use the system clipboard. Set `ZOTERO_BIN` to override the executable path.
 
 ## 许可与致谢 / License and credits
 
@@ -103,5 +214,10 @@ Use Node.js 22.12+ and Python 3. Run the commands in the development section abo
 
 感谢 [Zotero-OpenReader](https://github.com/xujialiu/Zotero-OpenReader) 的语音服务接入示例，以及 [zotero-ai-sidebar](https://github.com/zhi-11/zotero-ai-sidebar) 的上下文翻译与阅读器交互设计。See the notices for the adapted prompt and analysis layout.
 
-[releases]: https://github.com/pasiooooo/zotero-echoRead/releases/latest
+[xpi]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.0/Zotero-EchoRead-2.0.0.xpi
+[releases]: https://github.com/pasiooooo/zotero-echoRead/releases
 [updates]: https://raw.githubusercontent.com/pasiooooo/zotero-echoRead/main/updates.json
+[bridge]: services/index-bridge/README.md
+[inventory]: scripts/source-files.txt
+[wordnet]: https://wordnet.princeton.edu/
+[eudic]: https://dict.eudic.net/areas/gitbook/1/shi-yong-zhi-yin/tian-jia-kuo-chong-ci-ku.html

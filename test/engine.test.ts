@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { buildDocument } from "../src/document";
 import { Engine, type AudioOutput } from "../src/engine";
 import { analyze } from "../src/translation";
+import type { StreamEvents } from "../src/mp3-stream";
+import { HttpError } from "../src/http";
 import type { SentenceInsight, SpeechClip } from "../src/types";
 
 const document = () => buildDocument({ content: [{ content: [{ text: "The rock deforms. The sample fractures. The model works. More data help." }] }] }, "doc");
@@ -335,6 +337,27 @@ describe("playback is a sentence-scoped state machine", () => {
     expect(output.play).toHaveBeenCalledTimes(1);
     engine.stop();
   });
+  it("keeps a phrase across a short internal gap without inventing a word timestamp", async () => {
+    const model = document(), output = new Output();
+    const ids = model.sentences[0].tokens.map(t => t.id);
+    const timed = { ...clip, timings: [
+      { start: 0, end: 0.2, tokenIds: [ids[0]] },
+      { start: 0.32, end: 0.5, tokenIds: [ids[1]] },
+      { start: 0.58, end: 0.95, tokenIds: [ids[2]] }
+    ] };
+    const result = { ...insight, glosses: [{ tokenIds: ids.slice(0, 2), meaning: "该岩石" }] };
+    const engine = new Engine(output, { speech: async () => timed, insight: async () => result }, { glossMode: "phrase" });
+    await engine.start(model, 0);
+    output.currentTime = 0.25; engine.tick();
+    expect(engine.state.tokenIds).toEqual([]); expect(engine.state.phraseGap).toEqual(ids.slice(0, 2));
+    output.currentTime = 0.4; engine.tick();
+    expect(engine.state.tokenIds).toEqual([ids[1]]); expect(engine.state.phraseGap).toBeUndefined();
+    output.currentTime = 0.54; engine.tick();
+    expect(engine.state.tokenIds).toEqual([]); expect(engine.state.phraseGap).toBeUndefined();
+    output.currentTime = 0.25; engine.tick(); engine.setTranslationEnabled(false);
+    expect(engine.state.phraseGap).toBeUndefined();
+    engine.stop();
+  });
   it("uses audio position, not wall-clock time or rate-scaled timestamps", async () => {
     const model = document();
     const output = new Output();
@@ -595,4 +618,163 @@ it("1.5.0/6 1.4.4/4 — underestimated speculative clips cannot evict the immedi
       expect(calls.filter(i => i === 1)).toHaveLength(1);
     } finally { engine.stop(); }
   }), cases(12));
+});
+
+it("retains nearby past sentences for rewind without requesting audio or translation again", async () => {
+  const m = document(), output = new Output(), speech = vi.fn(async (_s: typeof m.sentences[number]) => clip);
+  const translation = vi.fn(async (_s: typeof m.sentences[number]) => insight);
+  const engine = new Engine(output, { speech, insight: translation });
+  await engine.start(m, 0); await flush();
+  await engine.jump(3); await flush(); await engine.jump(0); await flush();
+  expect(speech.mock.calls.filter(([s]) => s.id === m.sentences[0].id)).toHaveLength(1);
+  expect(translation.mock.calls.filter(([s]) => s.id === m.sentences[0].id)).toHaveLength(1);
+  expect(engine.state.status).toBe("playing"); engine.stop();
+});
+
+it("reserves space for the next local sentence before distant audio after a backward jump", async () => {
+  const model = buildDocument({ content: Array.from({ length: 10 }, (_, i) => ({ content: [{ text: "Layer " + i + "." }] })) }, "back");
+  const output = new Output(), calls: number[] = [];
+  const engine = new Engine(output, {
+    speech: async s => {
+      const i = model.sentences.indexOf(s); calls.push(i);
+      return { ...clip, audio: new Blob([new Uint8Array(i >= 8 ? 565000 : 50000)]) };
+    },
+    insight: async () => insight
+  }, { bytes: 1140000 });
+  try {
+    await engine.start(model, 8); await flush();
+    expect(calls).toEqual([8, 9]);
+    await engine.jump(0); await flush();
+    expect(calls).toContain(1);
+    output.ended(); await flush();
+    expect(engine.state).toMatchObject({ status: "playing", index: 1 });
+    expect(calls.filter(i => i === 1)).toHaveLength(1);
+  } finally { engine.stop(); }
+});
+
+describe("continuous playback when the translator is slow", () => {
+  const available = (n: number) => ({ ...insight, translation: "译文 " + n });
+  function pair(smoothPlayback = true, delayAudio = false) {
+    const o = new Output(), first = deferred<SentenceInsight>(), second = deferred<SentenceInsight>(), audio = deferred<SpeechClip>();
+    const model = document();
+    const translator = vi.fn(async (s: typeof model.sentences[number]) => {
+      const n = model.sentences.indexOf(s);
+      return n === 0 ? first.promise : n === 1 ? second.promise : available(n);
+    });
+    const e = new Engine(o, { speech: async s => delayAudio && s === model.sentences[1] ? audio.promise : clip,
+      insight: translator }, { smoothPlayback });
+    return { o, e, model, first, second, audio, translator };
+  }
+  it("waits for the first sentence and limits only the transition from playable audio", async () => {
+    vi.useFakeTimers();
+    const { o, e, model, first, second, audio, translator } = pair(true, true);
+    try {
+      const start = e.start(model, 0); await vi.advanceTimersByTimeAsync(26_000);
+      expect(o.play).not.toHaveBeenCalled(); first.resolve(available(0)); await start;
+      o.ended(); await vi.advanceTimersByTimeAsync(9000);
+      expect(o.play).toHaveBeenCalledOnce(); expect(e.state.insight).toBeUndefined();
+      audio.resolve(clip); await vi.advanceTimersByTimeAsync(1499);
+      expect(o.play).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(o.play).toHaveBeenCalledTimes(2); expect(e.state.status).toBe("playing");
+      expect(e.state.insight).toBeUndefined(); expect(e.metrics.boundaryWaitMs).toEqual([10500]);
+      second.resolve(available(1)); await flush();
+      expect(e.state.insight).toEqual(available(1));
+      expect(translator.mock.calls.filter(([s]) => s === model.sentences[1])).toHaveLength(1);
+      expect(o.play).toHaveBeenCalledTimes(2);
+    } finally { e.stop(); vi.useRealTimers(); }
+  });
+  it("lets a live change to the wait policy reuse the original audio, deadline and translation request", async () => {
+    vi.useFakeTimers();
+    const { e, first, second, o, translator, model } = pair(false);
+    try {
+      const start = e.start(model, 0); first.resolve(available(0)); await start; o.ended();
+      await vi.advanceTimersByTimeAsync(500); e.setSmoothPlayback(true);
+      await vi.advanceTimersByTimeAsync(999); expect(o.play).toHaveBeenCalledOnce();
+      e.setSmoothPlayback(false);
+      await vi.advanceTimersByTimeAsync(5000); expect(o.play).toHaveBeenCalledOnce();
+      e.setSmoothPlayback(true); await vi.advanceTimersByTimeAsync(1);
+      expect(o.play).toHaveBeenCalledTimes(2);
+      expect(e.state.insight).toBeUndefined();
+      second.resolve(available(1)); await flush();
+      expect(e.state.insight).toEqual(available(1));
+      expect(translator.mock.calls.filter(([s]) => s === model.sentences[1])).toHaveLength(1);
+      e.setSmoothPlayback(false); expect(e.state.status).toBe("playing");
+      expect(o.play).toHaveBeenCalledTimes(2);
+    } finally { e.stop(); vi.useRealTimers(); }
+  });
+  it.each(["strict", "jump", "repeat"])("still waits for a translation on %s", async kind => {
+    vi.useFakeTimers();
+    const { o, e, model, first, second } = pair(kind !== "strict");
+    try {
+      first.resolve(available(0)); await e.start(model, 0);
+      if (kind === "strict") o.ended();
+      else if (kind === "jump") void e.jump(1);
+      else { o.ended(); await vi.advanceTimersByTimeAsync(1500); void e.repeat(); }
+      const count = kind === "repeat" ? 2 : 1;
+      await vi.advanceTimersByTimeAsync(26_000);
+      expect(o.play).toHaveBeenCalledTimes(count); expect(e.state.status).toBe("buffering");
+      second.resolve(available(1)); await flush();
+      expect(e.state.insight).toEqual(available(1)); expect(o.play).toHaveBeenCalledTimes(count + 1);
+    } finally { e.stop(); vi.useRealTimers(); }
+  });
+  it.each(["stop", "next", "jump", "disable", "pause"])("does not replay or overwrite another sentence on %s", async action => {
+    vi.useFakeTimers();
+    const { o, e, model, first, second } = pair();
+    try {
+      first.resolve(available(0)); await e.start(model, 0); o.ended(); await flush();
+      if (action === "stop") e.stop();
+      if (action === "jump") await e.jump(2);
+      if (action === "disable") e.setTranslationEnabled(false);
+      if (action === "pause") e.pause();
+      await vi.advanceTimersByTimeAsync(1600);
+      if (action === "next") { o.ended(); await flush(); }
+      const plays = o.play.mock.calls.length;
+      second.resolve(available(1)); await vi.advanceTimersByTimeAsync(26_000);
+      expect(o.play).toHaveBeenCalledTimes(plays);
+      if (action === "next" || action === "jump") {
+        expect(e.state.index).toBe(2); expect(e.state.insight).toEqual(available(2));
+      } else if (action === "pause") {
+        expect(e.state.status).toBe("paused"); expect(plays).toBe(1); expect(e.state.insight).toEqual(available(1));
+        await e.resume(); expect(o.play).toHaveBeenCalledTimes(2);
+      } else {
+        expect(e.state.insight).toBeUndefined();
+        expect(e.state.status).toBe(action === "stop" ? "idle" : "playing");
+      }
+    } finally { e.stop(); expect(vi.getTimerCount()).toBe(0); vi.useRealTimers(); }
+  });
+  it("opens a buffered stream once at the same deadline even when the final clip has not arrived", async () => {
+    vi.useFakeTimers();
+    const o = new Output(), model = document();
+    const audio = deferred<SpeechClip>(), late = deferred<SentenceInsight>();
+    let events!: StreamEvents;
+    const stream = { started: false, push() {}, alignment() {}, discard() {}, pump: vi.fn(() => {
+      if (!stream.started && events.canPlay()) { stream.started = true; events.playing([]); }
+    }) };
+    const output = Object.assign(o, { openStream: (v: StreamEvents) => { events = v; return stream; } });
+    const e = new Engine(output, { streaming: true, prefetchStreaming: true,
+      speech: async s => s === model.sentences[1] ? audio.promise : clip,
+      insight: async s => s === model.sentences[1] ? late.promise : available(0) });
+    try {
+      await e.start(model, 0); o.ended(); await flush();
+      // Only an actually playable prefix may arm the deadline.
+      await vi.advanceTimersByTimeAsync(8000); expect(e.state.status).toBe("buffering");
+      stream.started = false; stream.pump(); await vi.advanceTimersByTimeAsync(1499);
+      expect(stream.started).toBe(false); await vi.advanceTimersByTimeAsync(1);
+      expect(e.state.status).toBe("playing"); expect(e.state.insight).toBeUndefined();
+      late.resolve(available(1)); await flush(); expect(e.state.insight).toEqual(available(1));
+      audio.resolve(clip); await flush(); expect(e.state.insight).toEqual(available(1));
+    } finally { e.stop(); vi.useRealTimers(); }
+  });
+  it("does not repeat authentication failures in the background", async () => {
+    vi.useFakeTimers();
+    const o = new Output(), model = document();
+    const failing = vi.fn(async () => { throw new HttpError(401); });
+    const e = new Engine(o, { speech: async () => clip, insight: failing });
+    try {
+      await e.start({ ...model, sentences: model.sentences.slice(0, 1) }, 0);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(failing).toHaveBeenCalledOnce(); expect(o.play).toHaveBeenCalledOnce();
+    } finally { e.stop(); vi.useRealTimers(); }
+  });
 });

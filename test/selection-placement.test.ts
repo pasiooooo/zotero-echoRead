@@ -16,6 +16,14 @@ function safe(placement: SelectionPopupPlacement, obstacles: ScreenRect[], bound
 }
 
 describe("selection popup placement avoids native reader controls", () => {
+  it("prefers the area above a word for a dictionary and yields to native controls", () => {
+    const dimensions = { ...size, preferAbove: true };
+    const upper = placeSelectionPopup(anchor, dimensions, viewport);
+    safe(upper, [anchor]); expect(rectangle(upper).bottom).toBe(anchor.top - 10);
+    const blocked = { left: 0, top: 0, right: 800, bottom: 214 };
+    const lower = placeSelectionPopup(anchor, dimensions, viewport, [blocked]);
+    safe(lower, [anchor, blocked]); expect(lower.top).toBe(anchor.bottom + 10);
+  });
   it("places a normal card below the selected text when the space is clear", () => {
     const placement = placeSelectionPopup(anchor, size, viewport);
     safe(placement, [anchor]); expect(placement.left).toBe(anchor.left); expect(placement.top).toBe(anchor.bottom + 10);

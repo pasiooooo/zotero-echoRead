@@ -47,5 +47,20 @@ export const SELECTION_POPUP_STYLE = `
 .l4r-selection-pronunciation:empty{display:none}
 .l4r-selection-pronunciation[data-status=error]{order:1;flex-basis:100%;font-size:11px}
 .l4r-selection-popup button:disabled{opacity:.6;cursor:default}
+.l4r-selection-popup[data-dictionary=true]{width:488px;display:flex;flex-direction:column;max-width:calc(100vw - 24px);padding:6px 9px 8px}
+.l4r-selection-popup[data-dictionary=true] header{margin-bottom:1px;padding-bottom:4px;border-bottom:1px solid var(--l4r-rule)}
+.l4r-selection-popup[data-dictionary=true] .l4r-selection-translation{flex:none;border-top:1px solid var(--l4r-rule);max-height:20vh;overflow:auto;overscroll-behavior:contain;margin-top:6px;padding:6px 2px 0}
+.l4r-word-dictionary{min-height:0;display:flex;flex-direction:column}
+.l4r-word-tools{display:flex;align-items:center;gap:4px;flex:1 1 125px;min-width:0;max-width:100%}
+.l4r-word-tools button{font:12px/1.4 system-ui,sans-serif;border:0;padding:2px 5px;color:var(--l4r-muted)}
+.l4r-word-tools button:first-child{font-size:13px;text-align:start;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-inline-end:auto;padding-left:3px;color:var(--l4r-ink)}
+.l4r-word-tools button:first-child:before{content:"";display:inline-block;width:5px;height:5px;border:solid var(--l4r-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);vertical-align:3px;margin:0 9px 0 2px}
+.l4r-word-tools button[aria-expanded=false]:before{transform:rotate(-45deg);vertical-align:1px}
+.l4r-word-tools button[aria-pressed=true]{color:var(--l4r-accent);background:var(--l4r-selected)}
+.l4r-word-dictionary iframe{box-sizing:border-box;width:100%;border:0;min-height:50px;max-height:min(49vh,500px);display:block;background:var(--l4r-field);color-scheme:inherit;flex:0 1 auto}
+.l4r-word-dictionary[data-original-colors] iframe{background:white;color-scheme:light}
+.l4r-word-message{font-size:12px;line-height:1.55;padding:6px 3px;white-space:pre-wrap;overflow:auto;color:var(--l4r-muted)}
+.l4r-word-dictionary[data-state=text] .l4r-word-message{color:var(--l4r-ink)}
+.l4r-word-dictionary.l4r-collapsed,.l4r-word-tools.l4r-collapsed button:not(:first-child){display:none}
 .l4r-selection-popup [hidden]{display:none!important}
 `;

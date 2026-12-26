@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { credentialWarning, clearCredentials, loadConfig, removeProfileCredentials, saveConfig } from "./settings";
+import { credentialWarning, clearCredentials, loadConfig, removeProfileCredentials, saveConfig, setSelectionLocalSpeech } from "./settings";
+import { normalizeTerm, preferredPhrases } from "./gloss-units";
+import { chooseDictionary, checkDictionary, clearDictionary, usableDictionary, type LibraryCheck } from "./dictionary";
+import { audioDecoder, libraryProblem, libraryStatus } from "./dictionary-status";
+import { historySnapshot, PreferenceHistory, type Direction } from "./preferences-history";
 import { PLUGIN_NAME } from "./branding";
 import { builtinVoices, discoverModels, discoverSpeechModels, discoverVoices } from "./discovery";
 import { copySpeechProfile, DEFAULT_SHORTCUTS, languageCode, newSpeechProfile, profileIdentity, voiceLanguages, translationTargetLanguage, normalizeExcludedLanguages, normalizeSpeechExcludedLanguages, translationGlossMode } from "./profiles";
@@ -24,13 +28,17 @@ const splitLanguages = (value: string) => value.split(/[,，;；、\s]+/u).filte
 function configSignature(config: ProfileConfig): string {
   return JSON.stringify({
     settingsLanguage: settingsLanguage(config.settingsLanguage),
+    smoothPlayback: config.smoothPlayback, selectionLocalSpeech: config.selectionLocalSpeech, selectionDictionaryEnabled: !!config.selectionDictionaryEnabled,
+    dictionaryDarkMode: config.dictionaryDarkMode !== false, expandDictionaryAudio: config.expandDictionaryAudio !== false,
+    pronunciationDictionary: config.pronunciationDictionary,
     activeSpeechProfileId: config.activeSpeechProfileId, activeTranslationProfileId: config.activeTranslationProfileId,
     speechProfiles: config.speechProfiles.map(p => ({ id: p.id, name: p.name.trim(), protocol: p.protocol, baseUrl: p.baseUrl.trim(), key: p.key, model: p.model.trim(),
       defaultLanguage: languageCode(p.defaultLanguage) || p.defaultLanguage.trim(), randomRepeat: p.randomRepeat !== false, instructions: (p.instructions || "").trim(),
       voices: Object.entries(p.voices).filter(([, choice]) => choice.voiceId || choice.repeatVoiceIds.length)
         .sort(([a], [b]) => a.localeCompare(b)).map(([language, choice]) => [language, choice.voiceId, choice.repeatVoiceIds]) })),
-    translationProfiles: config.translationProfiles.map(({ id, name, baseUrl, key, model, targetLanguage, excludedLanguages, glossMode }) => ({ id, name: name.trim(), baseUrl: baseUrl.trim(), key, model: model.trim(),
-      targetLanguage: draftTargetLanguage(targetLanguage), excludedLanguages: draftExcludedLanguages(excludedLanguages), glossMode: translationGlossMode(glossMode) })),
+    translationProfiles: config.translationProfiles.map(({ id, name, baseUrl, key, model, targetLanguage, excludedLanguages, glossMode, preferredPhrases: phrases }) => ({ id, name: name.trim(), baseUrl: baseUrl.trim(), key, model: model.trim(),
+      targetLanguage: draftTargetLanguage(targetLanguage), excludedLanguages: draftExcludedLanguages(excludedLanguages), glossMode: translationGlossMode(glossMode),
+      phrases: phrases?.map(normalizeTerm) || [] })),
     translationEnabled: config.translationEnabled, selectionTranslationEnabled: config.selectionTranslationEnabled, selectionSpeechEnabled: config.selectionSpeechEnabled,
     selectionSpeechExcludedLanguages: draftSpeechExcludedLanguages(config.selectionSpeechExcludedLanguages), consented: config.consented,
     shortcuts: Object.entries(config.shortcuts).sort(([a], [b]) => a.localeCompare(b)),
@@ -38,14 +46,34 @@ function configSignature(config: ProfileConfig): string {
   });
 }
 
-export async function mountPreferences(win: Window, invalidate: () => void, fetcher?: Fetcher): Promise<() => void> {
+export type SettingsChange = "selectionSpeech" | "controls";
+function notifyChange(before: ProfileConfig, after: ProfileConfig, invalidate: (change?: SettingsChange) => void) {
+  // Changing a label, keyboard shortcut or local recording should not flush
+  // preloaded audio or interrupt a sentence currently being read.
+  const services = (c: ProfileConfig) => configSignature({ ...c, settingsLanguage: "auto",
+    speechProfiles: c.speechProfiles.map(p => ({ ...p, name: "" })),
+    translationProfiles: c.translationProfiles.map(p => ({ ...p, name: "" })),
+    smoothPlayback: true, selectionLocalSpeech: true, selectionDictionaryEnabled: false, dictionaryDarkMode: true,
+    expandDictionaryAudio: true, pronunciationDictionary: undefined, shortcuts: DEFAULT_SHORTCUTS,
+    selectionSpeechExcludedLanguages: [], selectionSpeechEnabled: true, selectionTranslationEnabled: true });
+  if (services(before) !== services(after)) { invalidate(); return; }
+  if (before.selectionLocalSpeech !== after.selectionLocalSpeech || before.expandDictionaryAudio !== after.expandDictionaryAudio ||
+    JSON.stringify(before.pronunciationDictionary) !== JSON.stringify(after.pronunciationDictionary) ||
+    JSON.stringify(before.selectionSpeechExcludedLanguages) !== JSON.stringify(after.selectionSpeechExcludedLanguages)) invalidate("selectionSpeech");
+  if (before.selectionDictionaryEnabled !== after.selectionDictionaryEnabled || before.dictionaryDarkMode !== after.dictionaryDarkMode ||
+    JSON.stringify(before.pronunciationDictionary) !== JSON.stringify(after.pronunciationDictionary) ||
+    before.smoothPlayback !== after.smoothPlayback || before.selectionSpeechEnabled !== after.selectionSpeechEnabled || before.selectionTranslationEnabled !== after.selectionTranslationEnabled ||
+    JSON.stringify(before.shortcuts) !== JSON.stringify(after.shortcuts)) invalidate("controls");
+}
+
+export async function mountPreferences(win: Window, invalidate: (change?: SettingsChange) => void, fetcher?: Fetcher): Promise<() => void> {
   const doc = win.document, host = doc.getElementById("l4r-settings-content");
   if (!host) throw new Error(`${PLUGIN_NAME} preferences container missing`);
   let config = await loadConfig(), disposed = false, revision = 0;
   const locale = (typeof Zotero !== "undefined" && Zotero.locale) || doc.documentElement?.lang || "zh-CN";
   const labels = preferenceLabels(settingsLanguage(config.settingsLanguage), locale);
   const { bind, t } = labels;
-  let savedSignature = configSignature(config), saving = false, updateDirty = () => {};
+  let saving = false, switching = false, restoring = false, updateDirty = () => {};
   let readSpeech: () => SpeechProfile | undefined = () => undefined, readTranslation: () => TranslationProfile | undefined = () => undefined;
   let readCommon = (draft: ProfileConfig) => draft;
   const explicitKeys = new Map<string, { value: string; endpoint: string }>();
@@ -85,7 +113,6 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
     try { return !!profile && profileIdentity(profile) === identity && (key === undefined || profile.key === key); }
     catch { return false; }
   };
-  const removed: (SpeechProfile | TranslationProfile)[] = [];
   const lifetime = new AbortController(), requests = new Set<AbortController>();
   const root = html(doc, "main"); root.className = "l4r-settings"; root.lang = labels.language;
   const group = (parent: Element, className: string) => {
@@ -162,7 +189,9 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
   };
   status(notice(credentialWarning), !!credentialWarning);
   const showError = (error: unknown) => status(notice(error), true);
-  const run = (task: () => void | Promise<void>) => { void Promise.resolve().then(task).catch(showError).finally(() => updateDirty()); };
+  const run = (task: () => void | Promise<void>, edits = true) => {
+    void Promise.resolve().then(task).catch(showError).finally(() => { if (edits) updateDirty(); });
+  };
   const request = async <T>(task: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal): Promise<T> => {
     const abort = new AbortController(); requests.add(abort); const timer = win.setTimeout(() => abort.abort(), 60_000);
     const cancel = () => abort.abort(); parent?.addEventListener("abort", cancel, { once: true });
@@ -177,7 +206,7 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
       activeRequest?.abort(); activeRequest = undefined;
       picker.setLoading(false); refresh.disabled = false;
     };
-    const load = async (force = false) => {
+    const load = async (force = false, cacheOnly = false) => {
       if (inactive || disposed) return;
       cancel(); const version = sequence, profile = read();
       if (!profile) return;
@@ -190,6 +219,7 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
       catch (error) { picker.setModels([]); picker.setError(notice(error)); return; }
       const key = publicCatalog ? "" : snapshot.key, cached = modelCatalogs.get(identity);
       if (!force && cached?.key === key) { picker.setModels(cached.models); picker.setError(""); return; }
+      if (cacheOnly) return;
       const abort = activeRequest = new AbortController(); picker.setLoading(true); picker.setError(""); refresh.disabled = true;
       try {
         const models = await request(signal => discover(snapshot, signal), abort.signal);
@@ -210,13 +240,18 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
       cancel(); picker.setModels([]); picker.setError("");
       timer = win.setTimeout(() => { timer = 0; void load(); }, 350);
     };
-    for (const source of sources) { source.addEventListener("input", schedule); source.addEventListener("change", schedule); }
-    void Promise.resolve().then(() => load());
+    const onInput = (event: Event) => {
+      if ((event.target as HTMLInputElement).id.endsWith("-key")) { cancel(); picker.setModels([]); }
+      else schedule();
+    };
+    for (const source of sources) { source.addEventListener("input", onInput); source.addEventListener("change", schedule); }
+    const cacheOnly = restoring;
+    void Promise.resolve().then(() => load(false, cacheOnly));
     return {
       refresh: () => { void load(true); },
       dispose: () => {
         inactive = true; cancel();
-        for (const source of sources) { source.removeEventListener("input", schedule); source.removeEventListener("change", schedule); }
+        for (const source of sources) { source.removeEventListener("input", onInput); source.removeEventListener("change", schedule); }
         modelPickers.delete(picker); picker.dispose();
       }
     };
@@ -229,7 +264,7 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
   }
   const intro = group(title, "l4r-intro"); text(intro, PLUGIN_NAME, "h1");
   text(intro, ["逐句朗读 PDF，同步显示译文。", "Listen to PDFs with synced translations."]);
-  const language = select(header, ["设置语言", "Settings language"], [
+  const language = select(header, ["界面语言", "Interface language"], [
     ["auto", ["跟随 Zotero", "Follow Zotero"]], ["en-US", "English"], ["zh-CN", "简体中文"]
   ], settingsLanguage(config.settingsLanguage), "l4r-settings-language");
   language.parentElement!.className = "l4r-language";
@@ -271,6 +306,10 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
   const display = section(translationSection, "display", "translate", ["翻译与解析", "Translation and analysis"]).body;
   const translated = checkbox(display, ["听读时显示上下文翻译与词义", "Show translations and word meanings while reading"],
     config.translationEnabled, "l4r-translation-enabled");
+  const smooth = checkbox(display, ["优先流畅播放", "Prioritize smooth playback"], config.smoothPlayback, "l4r-smooth-playback", [
+    "首句等译文。自动续读时，音频就绪后最多再等 1.5 秒，迟到的译文仅补到当前句。关闭后每句都等译文。",
+    "Wait for the first translation. Between sentences, wait up to 1.5 seconds after audio is ready. Show late translations only for the current sentence. Turn off to wait every time."
+  ]);
   const selectionTranslated = checkbox(display, ["鼠标划词翻译与结构分析", "Translate and analyze selected text"],
     config.selectionTranslationEnabled, "l4r-selection-translation-enabled");
   const translationSettings = section(translationSection, "translation", "language", ["翻译服务", "Translation service"]);
@@ -364,7 +403,7 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
           `Loaded ${result.voices.length} voices${result.limited ? " (partial list)" : ""}`] });
         drawVoices();
       } finally { if (!disposed) refresh.disabled = false; }
-    }));
+    }, false));
     voiceRefresh = refresh;
     let reloadModels = () => {};
     const refreshModels = tool("refresh", ["刷新语音模型列表", "Refresh speech models"], () => reloadModels());
@@ -382,13 +421,13 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
       p.voiceCatalog = p.protocol.startsWith("openai") ? builtinVoices(p) : []; renderSpeech();
     }));
     if (p.protocol.startsWith("openai") && !p.voiceCatalog.length) { p.voiceCatalog = builtinVoices(p); drawVoices(); }
-    if (p.protocol === "fish" && p.key) refresh.click();
+    if (!restoring && p.protocol === "fish" && p.key) refresh.click();
   }
   speechActions.append(tool("plus", ["新增语音配置", "Add speech profile"], () => run(() => { takeSpeech(); const p = newSpeechProfile(); config.speechProfiles.push(p); config.activeSpeechProfileId = p.id; refreshProfileSelectors(); renderSpeech(); })));
   speechActions.append(tool("copy", ["复制配置但不复制密钥", "Duplicate speech profile without its key"], () => run(() => { takeSpeech(); const p = config.speechProfiles.find(v => v.id === config.activeSpeechProfileId); if (!p) return; const copy = copySpeechProfile(p); copy.name = p.name + t([" 副本", " copy"]); config.speechProfiles.push(copy); config.activeSpeechProfileId = copy.id; refreshProfileSelectors(); renderSpeech(); })));
   speechActions.append(tool("trash", ["删除语音配置", "Delete speech profile"], () => run(() => {
-    const p = config.speechProfiles.find(v => v.id === config.activeSpeechProfileId); if (!p || !win.confirm(t([`删除语音配置“${p.name}”？保存后生效。`, `Delete speech profile “${p.name}” on save?`]))) return;
-    removed.push(p); config.speechProfiles = config.speechProfiles.filter(v => v !== p); config.activeSpeechProfileId = config.speechProfiles[0]?.id || ""; refreshProfileSelectors(); renderSpeech();
+    const p = config.speechProfiles.find(v => v.id === config.activeSpeechProfileId); if (!p || !win.confirm(t([`删除语音配置“${p.name}”？对应密钥将一并移除，撤销仅恢复设置。`, `Delete speech profile “${p.name}”? Undo restores settings only, without the key.`]))) return;
+    config.speechProfiles = config.speechProfiles.filter(v => v !== p); config.activeSpeechProfileId = config.speechProfiles[0]?.id || ""; refreshProfileSelectors(); renderSpeech();
   })));
   speechSelect.addEventListener("change", () => run(() => { const id = speechSelect.value; try { takeSpeech(); config.activeSpeechProfileId = id; renderSpeech(); } finally { speechSelect.value = config.activeSpeechProfileId; } }));
 
@@ -412,10 +451,17 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
       "Skip translation by item language or current override. Separate codes with commas. Blank defaults to zh, including zh-CN and zh-TW. Audio is unaffected."] });
     const glossMode = select(translationPanel, ["词义模式", "Word meanings"], [["word", ["单个词", "Single words"]],
       ["phrase", ["允许按语义组合词组", "Allow meaningful phrases"]]], translationGlossMode(p.glossMode), "l4r-translation-gloss-mode");
-    bind(glossMode, { aria: ["词义模式", "Word meanings"], title: ["默认逐个单词释义。允许词组时，模型可按语义组合相邻的词。",
-      "Show single words by default, or let the model group adjacent words into phrases."] });
+    bind(glossMode, { aria: ["词义模式", "Word meanings"], title: ["自动识别常用搭配和术语，AI 可根据上下文补充。无需填写自定义短语。",
+      "Automatically group expressions and technical terms. AI can identify more in context. No custom list needed."] });
+    const preferred = field(translationPanel, ["优先合并的短语", "Preferred phrases"], (p.preferredPhrases || []).join(", "), "text", "l4r-preferred-phrases");
+    bind(preferred, { placeholder: ["可选，留空也会自动识别", "Optional. Automatic detection is on."],
+      title: ["补充专业术语或固定搭配。用逗号分隔，最多 64 个，每个 2–8 词。只匹配当前句中的连续原文。",
+        "Add technical terms or expressions, separated by commas. Up to 64 phrases of 2–8 words. Only contiguous source text is matched."] });
+    const showPreferred = () => { preferred.parentElement!.hidden = glossMode.value !== "phrase"; };
+    glossMode.addEventListener("change", showPreferred); showPreferred();
     readTranslation = () => withKey({ ...p, name: name.value.trim(), baseUrl: base.value.trim(), model: model.value.trim(), targetLanguage: draftTargetLanguage(target.value),
-      excludedLanguages: draftExcludedLanguages(excluded.value.split(/[,，;；、\s]+/u).filter(Boolean)), glossMode: translationGlossMode(glossMode.value) }, key.value);
+      excludedLanguages: draftExcludedLanguages(excluded.value.split(/[,，;；、\s]+/u).filter(Boolean)), glossMode: translationGlossMode(glossMode.value),
+      preferredPhrases: [...new Set(preferred.value.split(/[,，;；、\n]/u).map(value => value.trim()).filter(Boolean))] }, key.value);
     takeTranslation = () => { Object.assign(p, readTranslation()); };
     bindKeyInput(key, readTranslation);
     let reloadModels = () => {};
@@ -426,28 +472,130 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
   }
   translationActions.append(tool("plus", ["新增翻译配置", "Add translation profile"], () => run(() => { takeTranslation(); const p = { id: crypto.randomUUID(), name: t(["新的翻译接口", "New translation service"]), baseUrl: "", key: "", model: "", targetLanguage: "zh", excludedLanguages: ["zh"], glossMode: "word" as const }; config.translationProfiles.push(p); config.activeTranslationProfileId = p.id; refreshProfileSelectors(); renderTranslation(); })));
   translationActions.append(tool("copy", ["复制翻译配置，不复制密钥", "Duplicate translation profile without its key"], () => run(() => { takeTranslation(); const p = config.translationProfiles.find(v => v.id === config.activeTranslationProfileId); if (!p) return; const copy = { ...p, id: crypto.randomUUID(), name: p.name + t([" 副本", " copy"]), key: "", keyEndpoint: undefined }; config.translationProfiles.push(copy); config.activeTranslationProfileId = copy.id; refreshProfileSelectors(); renderTranslation(); })));
-  translationActions.append(tool("trash", ["删除翻译配置", "Delete translation profile"], () => run(() => { const p = config.translationProfiles.find(v => v.id === config.activeTranslationProfileId); if (!p || !win.confirm(t([`删除翻译配置“${p.name}”？保存后生效。`, `Delete translation profile “${p.name}” on save?`]))) return; removed.push(p); config.translationProfiles = config.translationProfiles.filter(v => v !== p); config.activeTranslationProfileId = config.translationProfiles[0]?.id || ""; refreshProfileSelectors(); renderTranslation(); })));
+  translationActions.append(tool("trash", ["删除翻译配置", "Delete translation profile"], () => run(() => { const p = config.translationProfiles.find(v => v.id === config.activeTranslationProfileId); if (!p || !win.confirm(t([`删除翻译配置“${p.name}”？对应密钥将一并移除，撤销仅恢复设置。`, `Delete translation profile “${p.name}”? Undo restores settings only, without the key.`]))) return; config.translationProfiles = config.translationProfiles.filter(v => v !== p); config.activeTranslationProfileId = config.translationProfiles[0]?.id || ""; refreshProfileSelectors(); renderTranslation(); })));
   translationSelect.addEventListener("change", () => run(() => { const id = translationSelect.value; try { takeTranslation(); config.activeTranslationProfileId = id; renderTranslation(); } finally { translationSelect.value = config.activeTranslationProfileId; } }));
   const privacy = section(readingSection, "privacy", "shield", ["服务发送范围", "Data sharing"]).body;
   const consent = checkbox(privacy, ["允许向所选服务发送内容", "Allow sending content to selected services"], config.consented, "l4r-consent", [
-    "朗读会发送句子或选区。翻译和结构分析还可能发送相邻上下文和词表。声音由 AI 生成。",
-    "Speech sends sentences or selections. Translation and analysis may also send nearby context and vocabulary. Voices are AI-generated."
+    "听读会发送句子，关闭本机快读后，划选发音也会发送选区。翻译和分析还可能发送上下文和词表。声音由 AI 生成。",
+    "Speech sends sentences and, with local speech off, selections. Translation and analysis may also send context and vocabulary. Voices are AI-generated."
   ]);
   if (!config.consented) showTab(2);
-  const selection = section(readingSection, "selection", "selectionTranslate", ["划选发音", "Selection speech"]).body;
+  const selection = section(readingSection, "selection", "selectionTranslate", ["划选与查词", "Selection and dictionary"]).body;
   const selectionSpeech = checkbox(selection, ["仅划选时自动发音", "Speak selected text"], config.selectionSpeechEnabled, "l4r-selection-speech-enabled", [
-    "只发送选中文字，使用当前语音配置。听读或暂停时停用，关闭划词翻译后仍可发音。",
-    "Sends just the selection to your speech service. Works without translation, except during playback or pause."
+    "朗读选中文字。听读或暂停时停用，关闭划词翻译后仍可发音。",
+    "Reads the selection even with translation off. Inactive during playback or pause."
   ]);
+  const localSpeech = checkbox(selection, ["本机快读", "Use a local voice"], config.selectionLocalSpeech, "l4r-selection-local-speech", [
+    "划选英文单词时先查本地词典，未收录或选中整句时使用系统语音。关闭后使用已配置的语音服务。连续听读不受影响。",
+    "Play local recordings for English words, then use the system voice for missing words and longer selections. Turn off to use your speech service. Continuous reading is unchanged."
+  ]);
+  const showEntry = checkbox(selection, ["显示本地词典释义", "Show local dictionary entries"], config.selectionDictionaryEnabled === true,
+    "l4r-selection-dictionary", ["开启后可设置词典，在语境翻译上方显示词条。关闭后，本机快读仍可使用已选词典的录音。",
+      "Set up a dictionary and show entries above the translation. Turning this off keeps local recordings available."]);
+  const dictionaryDark = checkbox(selection, ["词典自适应深色模式", "Adapt dictionary to dark mode"], config.dictionaryDarkMode !== false,
+    "l4r-dictionary-dark-mode", ["跟随 Zotero 切换词条配色。关闭后保留词典原配色。",
+      "Follow Zotero’s appearance. Turn off to keep the dictionary’s original colors."]);
+  const dictionaryBox = group(selection, "l4r-dictionary");
+  const dictionaryTools = group(dictionaryBox, "l4r-dictionary-tools");
+  text(dictionaryTools, ["本地词典", "Local dictionary"], "span");
+  let library = usableDictionary(config.pronunciationDictionary) ? config.pronunciationDictionary : undefined;
+  let checking = false, picking = false, checkId = 0, checked: LibraryCheck | undefined, failure: Caption | undefined;
+  let saved = structuredClone(config);
+  const check = async (kind?: "mdict" | "folder" | "audio") => {
+    if (disposed || picking) return;
+    const id = ++checkId, before = library;
+    picking = !!kind; checking = !kind; failure = undefined; showLibrary();
+    try {
+      const value = !kind ? library : await chooseDictionary(win, kind, library?.accent || "us", {
+        index: t(["选择 MDict 词典（MDX）", "Choose an MDict dictionary (MDX)"]),
+        audio: t(["选择配套发音资源（MDD）", "Choose the matching audio archive (MDD)"]),
+        folder: t(["选择词典或单词录音文件夹", "Choose a dictionary or word recordings folder"])
+      }, library);
+      if (!value || disposed || id !== checkId || before !== library) return;
+      checking = true; showLibrary();
+      const result = await checkDictionary(value, audioDecoder(win));
+      if (disposed || id !== checkId || before !== library) return;
+      checked = result;
+      if (kind) { library = result.source; updateDirty(); }
+      if (!kind || JSON.stringify(before) === JSON.stringify(result.source)) clearDictionary();
+    } catch (error) {
+      if (disposed || id !== checkId) return;
+      if (!kind) { checked = undefined; clearDictionary(); }
+      failure = libraryProblem(error, !!kind && !!library);
+    } finally {
+      if (!disposed && id === checkId) {
+        checking = picking = false; showLibrary();
+        if (kind && !checked && !failure && library) void check();
+      }
+    }
+  };
+  const chooseFolder = action(dictionaryTools, ["选文件夹", "Folder…"], ["选择含 MDX 词典或单词录音的文件夹", "Choose a folder with an MDX dictionary or recordings"], () => { void check("folder"); });
+  chooseFolder.id = "l4r-dictionary-folder";
+  const chooseIndex = action(dictionaryTools, ["选词典", "MDX…"], ["选择 MDX 文件，自动查找配套 MDD", "Choose MDX and detect its companion MDD"], () => { void check("mdict"); });
+  chooseIndex.id = "l4r-dictionary-mdict";
+  const linkArchive = action(dictionaryTools, ["配套 MDD", "MDD…"], ["从其他位置选择配套资源", "Choose the matching archive from another location"], () => { void check("audio"); });
+  linkArchive.id = "l4r-dictionary-mdd";
+  const recheck = action(dictionaryTools, ["重新检测", "Recheck"], ["重新验证当前文件和样本录音", "Check the current files and a sample recording again"], () => { void check(); });
+  recheck.id = "l4r-dictionary-check";
+  const removeLibrary = action(dictionaryTools, ["移除", "Remove"], ["移除关联，保留原文件", "Disconnect without deleting any files"], () => {
+    checkId++; library = checked = failure = undefined; checking = picking = false; showLibrary(); updateDirty();
+  });
+  removeLibrary.id = "l4r-dictionary-remove";
+  const libraryName = text(dictionaryBox, "", "small"); libraryName.id = "l4r-dictionary-name";
+  const libraryState = text(dictionaryBox, "", "small"); libraryState.id = "l4r-dictionary-status"; libraryState.setAttribute("role", "status");
+  const accent = select(dictionaryBox, ["首选口音", "Preferred accent"], [["us", ["美音", "American"]], ["uk", ["英音", "British"]]], library?.accent || "us", "l4r-dictionary-accent");
+  const expandedAudio = checkbox(dictionaryBox, ["尝试其他口音和词形", "Try other accents and word forms"],
+    config.expandDictionaryAudio !== false, "l4r-expand-dictionary-audio", [
+      "先找所选词的首选口音，再试其他口音和原形（如 studies → study）。都找不到时用本机语音。关闭后只按原词匹配录音文件名。",
+      "Try your preferred accent, then other accents and the base form (studies → study) before using the system voice. Turn off to match filenames to the selected word only."
+    ]);
+  accent.addEventListener("change", () => {
+    if (library) {
+      library = { ...library, accent: accent.value === "uk" ? "uk" : "us" };
+      checked = undefined; void check();
+    }
+  });
+  function showLibrary() {
+    dictionaryBox.hidden = dictionaryDark.parentElement!.hidden = !showEntry.checked;
+    chooseIndex.disabled = chooseFolder.disabled = removeLibrary.disabled = picking;
+    recheck.disabled = picking || checking;
+    linkArchive.disabled = picking;
+    linkArchive.hidden = library?.kind !== "mdict" || !!library.audio && !failure && (!checked || !!checked.recorded);
+    accent.disabled = picking;
+    removeLibrary.hidden = recheck.hidden = !library;
+    expandedAudio.parentElement!.hidden = accent.parentElement!.hidden = dictionaryBox.hidden || !library?.audio || !localSpeech.checked;
+    accent.value = library?.accent || "us";
+    const label = (path: string) => path.split(/[\\/]/u).at(-1)!;
+    const resolved = checked?.source || library;
+    bind(libraryName, { text: resolved ? (resolved.kind === "folder" ? label(resolved.audio) :
+      [label(resolved.index), resolved.audio && label(resolved.audio)].filter(Boolean).join(" · "))
+      : ["支持欧路词典可用的 MDict 词典（MDX 词条、MDD 资源），也可选含 word.mp3 等录音的目录。",
+        "Use an MDict dictionary compatible with Eudic (MDX entries and MDD resources), or a folder of recordings such as word.mp3."] });
+    const applied = JSON.stringify(saved.pronunciationDictionary) === JSON.stringify(library)
+      && !!saved.selectionDictionaryEnabled === showEntry.checked && saved.selectionLocalSpeech === localSpeech.checked
+      && saved.selectionSpeechEnabled === selectionSpeech.checked;
+    const info = libraryStatus(checked, showEntry.checked, localSpeech.checked && selectionSpeech.checked, applied, selectionSpeech.checked);
+    libraryState.dataset.result = checking ? "checking" : failure ? "error" : info.result;
+    bind(libraryState, { text: checking ? ["正在检查词条和录音…", "Checking entries and recordings…"] : failure || info.caption });
+    libraryState.hidden = !checking && !failure && !info.caption;
+  }
+  function refreshLibrary() {
+    showLibrary();
+    if (showEntry.checked && library && !checked && !checking && !picking) void check();
+  }
+  showEntry.addEventListener("change", refreshLibrary);
+  selectionSpeech.addEventListener("change", showLibrary);
   const speechExcluded = field(selection, ["不自动发音的语言", "Skip speech for"], config.selectionSpeechExcludedLanguages.join(", "), "text", "l4r-selection-speech-excluded-languages");
   bind(speechExcluded, { placeholder: ["留空则所有语言都发音", "Leave blank to include all languages"],
     title: ["根据选中文字的书写系统判断，无法判断时使用文献语言。多个语言代码用逗号分隔，如 zh, ja。",
       "Detected from the writing system, falling back to the item language. Separate codes with commas, e.g. zh, ja."] });
   const shortcuts = new Map<ShortcutAction, HTMLInputElement>();
   const shortcutRows = section(readingSection, "shortcuts", "keyboard", ["快捷键", "Keyboard shortcuts"]);
+  text(shortcutRows.body, ["划词时按「词义模式」逐词或逐组移动。手动选中已识别的短语后，也会按词组移动。",
+    "Selection shortcuts follow Word meanings. Selecting a recognized phrase also enables phrase navigation."], "small").className = "l4r-shortcut-hint";
   const shortcutNames: [ShortcutAction, Caption][] = [
-    ["toggle", ["开始／暂停", "Play or pause"]], ["previous", ["上一句", "Previous sentence"]],
-    ["repeat", ["重听当前句", "Replay sentence"]], ["next", ["下一句", "Next sentence"]], ["stop", ["退出听读", "Stop playback"]]
+    ["toggle", ["开始／暂停", "Play or pause"]], ["previous", ["上一句或上一个词", "Previous sentence or word"]],
+    ["repeat", ["重听当前句或选词", "Replay sentence or selection"]], ["next", ["下一句或下一个词", "Next sentence or word"]], ["stop", ["退出听读", "Stop playback"]]
   ];
   for (const [action, label] of shortcutNames) {
     const input = field(shortcutRows.body, label, config.shortcuts[action], "text", "l4r-key-" + action);
@@ -455,7 +603,7 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
     bind(input, { title: action === "stop" ? ["Esc 始终退出听读", "Esc always stops playback"] :
       ["按下新快捷键，Backspace 清空", "Press a new shortcut. Backspace clears it."] });
     input.addEventListener("keydown", event => {
-      if (event.key === "Tab" || event.isComposing) return;
+      if (event.key === "Tab" || event.isComposing || (event.ctrlKey || event.metaKey) && /^(z|y)$/iu.test(event.key)) return;
       event.preventDefault();
       if (action === "stop") return;
       input.value = event.key === "Backspace" || event.key === "Delete" ? "" : eventShortcut(event) || input.value;
@@ -476,52 +624,241 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
   seconds.min = "10"; seconds.max = "600"; bytes.min = "1"; bytes.max = "128";
   const maintenance = details(advanced, ["缓存与密钥", "Cache and API keys"]), actions = group(maintenance, "l4r-maintenance");
   action(actions, ["清空缓存", "Clear cache"], ["停止播放并清空内存缓存", "Stop playback and clear cached data"], () => {
-    invalidate(); status(["已清空缓存。", "Cache cleared."]);
+    clearDictionary(); invalidate(); status(["已清空缓存。", "Cache cleared."]);
   });
   action(actions, ["清除密钥", "Remove keys"], ["清除此插件的所有密钥", "Remove all EchoRead API keys"], () => run(async () => {
     if (!win.confirm(t(["清除此插件所有配置的密钥？", "Remove API keys from all EchoRead profiles?"]))) return;
+    stopTimer(); clearing = true; scheduled = again = false; pendingHistory.length = 0;
     takeSpeech(); takeTranslation();
     invalidate(); for (const r of requests) r.abort();
-    for (const p of [...config.speechProfiles, ...config.translationProfiles]) p.key = "";
-    renderSpeech(); renderTranslation(); await clearCredentials(); status(["已清除所有密钥。", "All API keys removed."]);
+    explicitKeys.clear(); modelCatalogs.clear(); history.clear();
+    for (const value of [config, saved]) {
+      for (const p of [...value.speechProfiles, ...value.translationProfiles]) p.key = "";
+      value.fish.key = value.translation.key = "";
+    }
+    renderSpeech(); renderTranslation();
+    try { await clearCredentials(); status(["已清除所有密钥。", "All API keys removed."]); }
+    finally { clearing = false; }
   })).className = "l4r-danger";
-  root.append(message); const footer = html(doc, "footer"); root.append(footer);
+  root.append(message);
   readCommon = draft => ({ ...draft, settingsLanguage: settingsLanguage(language.value),
-    translationEnabled: translated.checked, selectionTranslationEnabled: selectionTranslated.checked, selectionSpeechEnabled: selectionSpeech.checked,
+    translationEnabled: translated.checked, smoothPlayback: smooth.checked, selectionTranslationEnabled: selectionTranslated.checked, selectionSpeechEnabled: selectionSpeech.checked,
+    selectionLocalSpeech: localSpeech.checked, selectionDictionaryEnabled: showEntry.checked, dictionaryDarkMode: dictionaryDark.checked,
+    expandDictionaryAudio: expandedAudio.checked, pronunciationDictionary: library,
     selectionSpeechExcludedLanguages: draftSpeechExcludedLanguages(splitLanguages(speechExcluded.value)), consented: consent.checked,
     buffering: { audioConcurrency: Number(audioConcurrency.value), translationConcurrency: Number(translationConcurrency.value), seconds: Number(seconds.value), bytes: Number(bytes.value) * 1024 * 1024 },
     shortcuts: Object.fromEntries([...shortcuts].map(([action, input]) => [action, input.value])) as ProfileConfig["shortcuts"] });
-  const save = action(footer, ["保存", "Save"], ["保存全部设置", "Save all settings"], () => run(async () => {
-    saving = true; updateDirty();
+  const history = new PreferenceHistory();
+  let timer = 0, scheduled = false, again = false, clearing = false, editingDraft = false;
+  const pendingHistory: Direction[] = [];
+  const auto = text(root, "", "small"); auto.id = "l4r-save-state"; auto.hidden = true;
+  const busy = () => saving || switching || clearing;
+  const changed = () => configSignature(readDraft()) !== configSignature(saved);
+  const state = (value: "saved" | "pending" | "saving" | "error") => {
+    if (disposed) return;
+    auto.dataset.state = value;
+    if (checked) showLibrary();
+    localSpeech.disabled = busy();
+  };
+  const stopTimer = () => { if (timer) win.clearTimeout(timer); timer = 0; };
+  const apply = (value: ProfileConfig) => {
+    editingDraft = false;
+    config = structuredClone(value);
+    explicitKeys.clear();
+    language.value = settingsLanguage(config.settingsLanguage);
+    smooth.checked = config.smoothPlayback;
+    translated.checked = config.translationEnabled; selectionTranslated.checked = config.selectionTranslationEnabled;
+    selectionSpeech.checked = config.selectionSpeechEnabled; consent.checked = config.consented;
+    localSpeech.checked = config.selectionLocalSpeech; showEntry.checked = !!config.selectionDictionaryEnabled;
+    dictionaryDark.checked = config.dictionaryDarkMode !== false;
+    expandedAudio.checked = config.expandDictionaryAudio !== false;
+    library = usableDictionary(config.pronunciationDictionary) ? config.pronunciationDictionary : undefined;
+    checkId++; checking = picking = false; checked = failure = undefined; refreshLibrary();
+    speechExcluded.value = config.selectionSpeechExcludedLanguages.join(", ");
+    for (const [action, input] of shortcuts) input.value = config.shortcuts[action];
+    audioConcurrency.value = String(config.buffering.audioConcurrency);
+    translationConcurrency.value = String(config.buffering.translationConcurrency);
+    seconds.value = String(config.buffering.seconds);
+    bytes.value = String(config.buffering.bytes / 1024 / 1024);
+    restoring = true;
+    try { refreshProfileSelectors(); renderSpeech(); renderTranslation(); }
+    finally { restoring = false; }
+    labels.switchTo(root, settingsLanguage(config.settingsLanguage));
+  };
+  function normalize(draft: ProfileConfig) {
+    for (const profile of draft.speechProfiles) {
+      const lang = languageCode(profile.defaultLanguage);
+      if (!lang) throw new Error("默认语言应为语言代码或名称，如 en、zh、English。");
+      profile.defaultLanguage = lang;
+    }
+    draft.selectionSpeechExcludedLanguages = normalizeSpeechExcludedLanguages(draft.selectionSpeechExcludedLanguages);
+    for (const profile of draft.translationProfiles) {
+      profile.targetLanguage = translationTargetLanguage(profile.targetLanguage);
+      profile.excludedLanguages = normalizeExcludedLanguages(profile.excludedLanguages);
+      profile.glossMode = translationGlossMode(profile.glossMode);
+      if (profile.preferredPhrases?.length) {
+        const phrases = preferredPhrases(profile.preferredPhrases);
+        if (phrases.length !== profile.preferredPhrases.length) {
+          throw new Error(t(["请用逗号分隔不同短语。最多 64 个，每个 2–8 词且不超过 96 个字符。",
+            "Separate distinct phrases with commas. Up to 64 phrases of 2–8 words and 96 characters each."]));
+        }
+        profile.preferredPhrases = phrases;
+      }
+    }
+    for (const p of [...draft.speechProfiles, ...draft.translationProfiles]) {
+      if (p.baseUrl || p.key) checkEndpoint(p);
+    }
+  }
+  // Keep the editor and caret alive on ordinary writes. Never replace new
+  // keystrokes with the result of an older, asynchronous Login Manager write.
+  function synchronize(value: ProfileConfig) {
+    for (const [input, key] of [[translated, "translationEnabled"], [selectionTranslated, "selectionTranslationEnabled"],
+      [selectionSpeech, "selectionSpeechEnabled"], [localSpeech, "selectionLocalSpeech"]] as const) input.checked = value[key];
+    config.selectionLocalSpeech = value.selectionLocalSpeech;
+    config.selectionDictionaryEnabled = showEntry.checked = !!value.selectionDictionaryEnabled;
+    config.dictionaryDarkMode = dictionaryDark.checked = value.dictionaryDarkMode !== false;
+    config.expandDictionaryAudio = expandedAudio.checked = value.expandDictionaryAudio !== false; showLibrary();
+    for (const p of [...config.speechProfiles, ...config.translationProfiles]) {
+      const speech = "protocol" in p;
+      const next = (speech ? value.speechProfiles : value.translationProfiles).find(profile => profile.id === p.id);
+      if (!next) continue;
+      p.key = next.key; p.keyEndpoint = next.keyEndpoint;
+      if (p.id !== (speech ? config.activeSpeechProfileId : config.activeTranslationProfileId)) continue;
+      const key = doc.getElementById("l4r-" + (speech ? "speech" : "translation") + "-key") as HTMLInputElement | null;
+      if (key && p.key && doc.activeElement !== key) {
+        key.value = ""; explicitKeys.delete(p.id);
+        bind(key, { placeholder: ["已保存，留空保留", "Saved. Leave blank to keep."] });
+      }
+    }
+    const target = doc.getElementById("l4r-translation-target-language") as HTMLInputElement | null;
+    if (target && target.value.trim() && target !== doc.activeElement) target.value = draftTargetLanguage(target.value);
+    const excluded = doc.getElementById("l4r-translation-excluded-languages") as HTMLInputElement | null;
+    if (excluded && excluded.value.trim() && excluded !== doc.activeElement) {
+      excluded.value = draftExcludedLanguages(splitLanguages(excluded.value)).join(", ");
+    }
+  }
+  const finish = () => {
+    if (clearing) return;
+    while (pendingHistory.length && !disposed && !busy()) move(pendingHistory.shift()!);
+    if (again && !busy()) {
+      again = false; void flush();
+    }
+  };
+  async function flush(direction?: Direction) {
+    stopTimer(); scheduled = false;
+    if (busy()) { again = true; return; }
+    const before = saved, edit = configSignature(readDraft());
+    const draft = direction ? history.target(direction, before) : structuredClone(readDraft());
+    if (!draft || !direction && edit === configSignature(before)) { state("saved"); return; }
+    saving = true; state("saving");
+    const deleted = [...before.speechProfiles, ...before.translationProfiles].filter(profile =>
+      ![...draft.speechProfiles, ...draft.translationProfiles].some(p => p.id === profile.id));
     try {
-      takeSpeech(); takeTranslation(); config = readCommon(config);
-      for (const profile of config.speechProfiles) {
-        const language = languageCode(profile.defaultLanguage);
-        if (!language) throw new Error("默认语言应为语言代码或名称，如 en、zh、English。");
-        profile.defaultLanguage = language;
+      normalize(draft);
+      if (direction && draft.selectionLocalSpeech !== before.selectionLocalSpeech &&
+        configSignature({ ...draft, selectionLocalSpeech: before.selectionLocalSpeech }) === configSignature(before)) {
+        await setSelectionLocalSpeech(draft.selectionLocalSpeech);
+      } else {
+        await saveConfig(draft, { preserveLocalSpeech: !direction || draft.selectionLocalSpeech === before.selectionLocalSpeech, baseline: before });
       }
-      config.selectionSpeechExcludedLanguages = normalizeSpeechExcludedLanguages(config.selectionSpeechExcludedLanguages);
-      for (const profile of config.translationProfiles) {
-        profile.targetLanguage = translationTargetLanguage(profile.targetLanguage);
-        profile.excludedLanguages = normalizeExcludedLanguages(profile.excludedLanguages);
-        profile.glossMode = translationGlossMode(profile.glossMode);
+      if (clearing) return;
+      const latest = await loadConfig();
+      if (clearing) return;
+      if (!disposed && (direction || configSignature(historySnapshot(before)) !== configSignature(historySnapshot(draft)))) {
+        history.record(before, direction, draft);
       }
-      for (const profile of [...config.speechProfiles, ...config.translationProfiles]) {
-        if (profile.baseUrl) checkEndpoint(profile);
+      saved = latest;
+      if (!disposed && configSignature(readDraft()) === edit) {
+        if (direction) apply(latest); else synchronize(latest);
       }
-      await saveConfig(config); invalidate();
-      for (const p of removed.splice(0)) if (p.baseUrl) await removeProfileCredentials(p);
-      config = await loadConfig(); explicitKeys.clear(); savedSignature = configSignature(config); refreshProfileSelectors(); renderSpeech(); renderTranslation();
-      status(credentialWarning ? notice(credentialWarning) : ["已保存。", "Settings saved."], !!credentialWarning);
-    } finally { saving = false; updateDirty(); }
-  })); save.id = "l4r-save"; save.className = "l4r-primary";
-  updateDirty = () => { if (!disposed) save.disabled = saving || configSignature(readDraft()) === savedSignature; };
-  root.addEventListener("input", updateDirty); root.addEventListener("change", updateDirty);
+      if (JSON.stringify(before.pronunciationDictionary) !== JSON.stringify(latest.pronunciationDictionary) ||
+        before.selectionLocalSpeech !== latest.selectionLocalSpeech && !latest.selectionLocalSpeech) clearDictionary();
+      notifyChange(before, latest, invalidate);
+      if (!disposed) status(credentialWarning ? notice(credentialWarning) : "", !!credentialWarning);
+      for (const p of deleted) if (p.baseUrl) await removeProfileCredentials(p);
+    } catch (error) {
+      showError(error);
+    } finally {
+      saving = false;
+      if (!clearing && !disposed) state(changed() ? (again || timer ? "pending" : "error") : "saved");
+      finish();
+    }
+  }
+  function move(direction: Direction) {
+    if (disposed || clearing) return;
+    stopTimer();
+    if (busy()) { if (pendingHistory.length < 30) pendingHistory.push(direction); return; }
+    if (changed()) {
+      if (direction === "undo") { apply(saved); state("saved"); status(""); }
+      return;
+    }
+    if (history.can(direction)) void flush(direction);
+  }
+  const schedule = (mode: "soon" | "text" | "edit") => {
+    if (disposed || clearing) return;
+    stopTimer(); editingDraft = mode === "edit";
+    if (!changed() && !busy()) {
+      if (auto.dataset.state === "error") status("");
+      state("saved"); return;
+    }
+    state(busy() ? "saving" : "pending");
+    if (editingDraft) { scheduled = again = false; return; }
+    if (mode === "text") timer = win.setTimeout(() => { void flush(); }, 420);
+    else if (!scheduled) {
+      scheduled = true;
+      void Promise.resolve().then(() => { if (scheduled && !disposed && !timer) void flush(); else scheduled = false; });
+    }
+  };
+  updateDirty = () => schedule("soon");
+  localSpeech.addEventListener("change", () => {
+    if (busy() || disposed) return;
+    const enabled = localSpeech.checked;
+    if (enabled === saved.selectionLocalSpeech) return;
+    switching = true; state("saving"); showLibrary();
+    void setSelectionLocalSpeech(enabled).then(() => {
+      if (!disposed) history.record(saved, undefined, { ...saved, selectionLocalSpeech: enabled });
+      saved.selectionLocalSpeech = config.selectionLocalSpeech = enabled;
+      if (!enabled) clearDictionary();
+      invalidate("selectionSpeech");
+    }, error => {
+      localSpeech.checked = saved.selectionLocalSpeech; showLibrary(); showError(error);
+    }).finally(() => {
+      switching = false; if (!disposed) state(changed() ? "pending" : "saved"); finish();
+    });
+  });
+  root.addEventListener("input", event => {
+    const input = event.target as HTMLInputElement;
+    if (input === localSpeech) return;
+    // Never commit a partial secret, a composing character or a model edit
+    // which the picker still allows the user to cancel with Escape.
+    const editing = input.id.endsWith("-key") || input.id.endsWith("-model") && !input.readOnly;
+    schedule(editing || (event as InputEvent).isComposing ? "edit" : "text");
+  });
+  root.addEventListener("compositionend", event => {
+    const input = event.target as HTMLInputElement;
+    schedule(input.id.endsWith("-key") || input.id.endsWith("-model") && !input.readOnly ? "edit" : "text");
+  });
+  root.addEventListener("change", event => { if (event.target !== localSpeech) updateDirty(); });
+  root.addEventListener("focusout", () => { if (timer) updateDirty(); });
+  root.addEventListener("keydown", event => {
+    if (event.altKey || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    const target = event.target as HTMLInputElement;
+    if (target.tagName.toLowerCase() === "input" && !target.readOnly && target.type !== "checkbox" &&
+      (target.id.endsWith("-key") || target.id.endsWith("-model") || changed())) return;
+    event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation?.();
+    move(key === "y" || event.shiftKey ? "redo" : "undo");
+  }, true);
   refreshProfileSelectors(); renderSpeech(); renderTranslation(); host.replaceChildren(root);
-  updateDirty();
+  state("saved");
+  refreshLibrary();
   void scanLanguages(lifetime.signal, () => { if (!disposed) drawVoices(); }).catch(error => { if (!lifetime.signal.aborted) showError(error); });
   const dispose = () => {
-    disposed = true; lifetime.abort(); revision++; disposeSpeechModels(); disposeTranslationModels();
+    if (disposed) return;
+    if (!editingDraft && (timer || scheduled || !busy() && changed())) void flush();
+    disposed = true; stopTimer(); scheduled = false; lifetime.abort(); revision++; disposeSpeechModels(); disposeTranslationModels();
+    history.clear(); pendingHistory.length = 0; explicitKeys.clear(); modelCatalogs.clear();
     for (const request of requests) request.abort(); win.removeEventListener("unload", dispose);
   };
   win.addEventListener("unload", dispose, { once: true }); return dispose;

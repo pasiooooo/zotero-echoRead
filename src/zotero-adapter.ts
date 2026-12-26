@@ -3,10 +3,11 @@ import { buildDocument, sourceSpans } from "./document";
 import type { SourceNode } from "./source-units";
 import { Lru } from "./engine";
 import { mappedSelection, sourceCandidateIndices, type MappedSelectionRange, type TextSelection } from "./selection-model";
+import type { WordTarget } from "./selection-navigation";
 import type { DocumentModel, Rect, SentenceRef, SourcePosition, Structure } from "./types";
 
 export interface ScreenRect { left: number; top: number; right: number; bottom: number }
-export interface ReaderSelection extends TextSelection { window: Window; anchor: ScreenRect; selectionRects?: ScreenRect[] }
+export interface ReaderSelection extends TextSelection { window: Window; anchor: ScreenRect; selectionRects?: ScreenRect[]; markSelection?: boolean }
 
 const realRect = (rect: ScreenRect) => [rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite)
   && rect.right > rect.left && rect.bottom > rect.top;
@@ -155,8 +156,7 @@ export class ZoteroAdapter {
   selection(win: Window = this.window): ReaderSelection | undefined {
     if (!this.model) return;
     win = Cu.waiveXrays(win);
-    const view = [this.inner?._primaryView, this.inner?._secondaryView, this.view].find(candidate =>
-      candidate?._iframeWindow && Cu.waiveXrays(candidate._iframeWindow) === win);
+    const view = this.selectionView(win);
     if (!view) return;
     try {
       // Desktop Zotero uses its own PDF character ranges, not DOM Selection.
@@ -184,10 +184,73 @@ export class ZoteroAdapter {
       return { ...selected, window: win, anchor, selectionRects: rects };
     } catch { /* Native ranges can be replaced while a PDF page is being rebuilt. */ }
   }
+  /** Move only the transient selection in the PDF pane that received the
+   * original drag. Use canonical token spans, never a text search. */
+  async selectWord(win: Window, target: WordTarget, current: () => boolean): Promise<ReaderSelection | undefined> {
+    const view = this.selectionView(win);
+    if (!view || !current()) return;
+    const { sentence, start, end, ids } = target;
+    const text = sentence.text.slice(start, end);
+    const positions = this.positions(sentence, ids);
+    if (!positions.length) return;
+    const visible = () => this.screenRects(positions, win).filter(r => realRect(r) &&
+      r.bottom > 0 && r.top < win.innerHeight && r.right > 0 && r.left < win.innerWidth);
+    let rects = visible();
+    if (!rects.length || rects.some(r => r.top < 0 || r.bottom > win.innerHeight)) {
+      const options = Cu.cloneInto({ ifNeeded: true, block: "center", behavior: "instant", skipHistory: true }, this.reader._iframeWindow);
+      view.navigateToPosition(Cu.cloneInto(positions[0], this.reader._iframeWindow), options);
+      // Wait for the viewer's own scroll events and recycled page canvases.
+      for (let i = 0; i < 12 && current(); i++) {
+        await new Promise<void>(resolve => win.setTimeout(resolve, i ? 35 : 45));
+        rects = visible();
+        if (rects.length) break;
+      }
+    }
+    const anchor = rects.at(-1);
+    if (!anchor || !current() || this.selectionView(win) !== view) return;
+    const native = this.selectRanges(view, positions, text);
+    return { text, kind: "word", fragments: [{ sentence, start, end }], window: win, anchor,
+      selectionRects: rects, markSelection: !native };
+  }
+
+  private selectionView(win: Window) {
+    return [this.inner?._primaryView, this.inner?._secondaryView, this.view].find(view =>
+      view?._iframeWindow && Cu.waiveXrays(view._iframeWindow) === Cu.waiveXrays(win));
+  }
+
+  private selectRanges(view: any, positions: SourcePosition[], text: string): boolean {
+    // Zotero's selection popup and copy action need character offsets as
+    // well as rectangles. Only install a range if the page text agrees.
+    // On other reader versions the overlay still marks the exact spans.
+    try {
+      view.clearSelection?.();
+      const pageIndex = positions[0].pageIndex, page = view._pdfPages?.[pageIndex];
+      if (!view._setSelectionRanges || !page?.chars?.length ||
+        positions.some(p => p.pageIndex !== pageIndex || p.nextPageRects?.length)) return false;
+      const rects = positions.flatMap(p => p.rects);
+      let start = -1, end = 0;
+      for (let i = 0; i < page.chars.length; i++) {
+        const [x1, y1, x2, y2] = page.chars[i].rect;
+        const x = (x1 + x2) / 2, y = (y1 + y2) / 2;
+        if (!rects.some(([l, b, r, t]) => x >= l && x <= r && y >= b && y <= t)) continue;
+        if (start < 0) start = i;
+        end = i + 1;
+      }
+      if (start < 0) return false;
+      const selected = page.chars.slice(start, end).map((char: { c: string }) => char.c).join("");
+      const compact = (s: string) => s.normalize("NFKC").replace(/[\s\u00ad\u200b]/gu, "");
+      if (compact(text) !== compact(selected)) return false;
+      const top = Math.max(0, Math.floor(page.viewBox[3] - page.viewBox[1] - rects[0][3]));
+      const sortIndex = [pageIndex, start, top].map((n, i) => String(n).padStart(i === 1 ? 6 : 5, "0")).join("|");
+      view._setSelectionRanges(Cu.cloneInto([{ position: { pageIndex, rects }, text, anchor: true, head: true,
+        anchorOffset: start, headOffset: end, sortIndex }], this.reader._iframeWindow));
+      return true;
+    } catch { return false; }
+    finally { try { view._render?.(); } catch { /* reader closed */ } }
+  }
   releasePanelPointer(win: Window): void {
     win = Cu.waiveXrays(win);
-    const view = [this.inner?._primaryView, this.inner?._secondaryView, this.view].find(candidate =>
-      candidate?._iframeWindow && Cu.waiveXrays(candidate._iframeWindow) === win);
+    const view = this.selectionView(win);
     // Zotero's PDF capture listener runs before plugin listeners on the same
     // window. Release its transient pointer state without clearing PDF ranges.
     view?._clearPointerAction?.();

@@ -561,3 +561,56 @@ it("1.5.0/6 — a large paragraph retains the same 16 warmers without tokenizing
     service.clear();
   }), cases(18));
 });
+
+describe("foreground selection priority", () => {
+  it("releases an occupied slot from an unobserved sentence warmer", async () => {
+    const model = document("The rock deforms. Granite creeps."), [first, second] = model.sentences;
+    const calls: string[] = [];
+    let background!: AbortSignal;
+    const service = new SelectionService(providers(async (sentence, request) => {
+      calls.push(sentence.text);
+      if (sentence.id === first.id) {
+        background = request;
+        await new Promise<void>((_, reject) => request.addEventListener("abort", () => reject(new Error("aborted"))));
+      }
+      return { ...translated, translation: sentence.text };
+    }), 1);
+    await service.translate(select(first, "rock", "word"), signal()); await flush();
+    expect(background.aborted).toBe(false);
+    const next = service.translate(select(second, "Granite", "word"), signal());
+    await flush();
+    expect(background.aborted).toBe(true);
+    expect(await next).toBe("Granite");
+    expect(calls.slice(0, 3)).toEqual(["rock", first.text, "Granite"]);
+    service.clear();
+  });
+  it("does not evict a warmer after playback has subscribed", async () => {
+    const [first, second] = document("The rock deforms. Granite creeps.").sentences;
+    const hold = deferred<SentenceInsight>();
+    let request!: AbortSignal;
+    const api = providers(async (s, value) => {
+      if (s.id === first.id) { request = value; return hold.promise; }
+      return translated;
+    });
+    const service = new SelectionService(api, 1);
+    await service.translate(select(first, "rock", "word"), signal()); await flush();
+    const playback = service.wrap(api).insight(first, signal());
+    const next = service.translate(select(second, "Granite", "word"), signal()); await flush();
+    expect(request.aborted).toBe(false);
+    hold.resolve(translated);
+    expect(await playback).toEqual(translated); expect(await next).toBe(translated.translation);
+    service.clear();
+  });
+  it("protects explicit word results from 80 background fills while keeping their exact context", async () => {
+    const words = Array.from({ length: 80 }, (_, i) => document("The rock " + i + " deforms.").sentences[0]);
+    const api = providers(vi.fn(async (s: SentenceRef) => ({ ...translated, translation: s.paragraphText })));
+    const service = new SelectionService(api, 2);
+    for (const word of words) { expect(await service.translate(select(word, "rock", "word"), signal())).toBe(word.text); await flush(); }
+    expect(api.insight).toHaveBeenCalledTimes(160);
+    for (const word of words) expect(await service.translate(select(word, "rock", "word"), signal())).toBe(word.text);
+    expect(api.insight).toHaveBeenCalledTimes(160);
+    service.clear();
+    await service.translate(select(words[0], "rock", "word"), signal()); await flush();
+    expect(api.insight).toHaveBeenCalledTimes(162); service.clear();
+  });
+});

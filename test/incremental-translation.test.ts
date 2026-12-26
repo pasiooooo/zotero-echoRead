@@ -294,3 +294,83 @@ describe("root object isolation", () => {
     await expect(result).rejects.toThrow("cancelled");
   });
 });
+
+describe("compact wire glosses", () => {
+  it.each(["word", "phrase"] as const)("accepts only valid %s entries across stream boundaries", mode => {
+    const input = wire(target());
+    const content = JSON.stringify({ translation: "译文", glosses: [
+      ["w0", "该"], ["w0", "duplicate"], [["w1", "w3"], "gap"], [["w2", "w1"], "reversed"],
+      ["w1", "invalid", "extra"], ["w2", {}], ["fake", "unknown"], [["w1", "w2"], "压溶作用"],
+      { tokenIds: ["w3"], meaning: "控\"制" }, ["w4", "蠕变"]
+    ] });
+    const expected = [{ tokenIds: ["w0"], meaning: "该" },
+      ...(mode === "phrase" ? [{ tokenIds: ["w1", "w2"], meaning: "压溶作用" }] : []),
+      { tokenIds: ["w3"], meaning: "控\"制" }, { tokenIds: ["w4"], meaning: "蠕变" }];
+    const reader = new IncrementalTranslation(input, mode);
+    for (const char of content) reader.append(char);
+    expect(reader.current?.glosses).toEqual(expected);
+    expect(parseInsight(content, input, mode).glosses).toEqual(expected);
+    expect(reader.work.parsedGlosses).toBe(JSON.parse(content).glosses.length);
+  });
+  it("requires unambiguous IDs when a gateway serializes the compact pair as an object", () => {
+    const input = wire(target());
+    const content = JSON.stringify({ translation: "译文", glosses: [
+      { id: "w7", meaning: "unknown" }, { id: "w0", tokenId: "w1", meaning: "conflict" },
+      { id: "w0", tokenIds: null, meaning: "invalid override" }, { id: 0, meaning: "numeric" },
+      { id: "w0", meaning: "这" }, { token: "w1", meaning: "压力" }, { token_id: "w2", meaning: "溶解" },
+      { tokenId: "w3", meaning: "控制" }, { id: "w3", meaning: "duplicate" }, { word: "w4", meaning: "guess" }
+    ] });
+    const expected = ["这", "压力", "溶解", "控制"].map((meaning, i) => ({ tokenIds: ["w" + i], meaning }));
+    const parser = new IncrementalTranslation(input, "word");
+    for (const c of content) parser.append(c);
+    expect(parser.current?.glosses).toEqual(expected);
+    expect(parseInsight(content, input, "word").glosses).toEqual(expected);
+  });
+  it("maps short IDs back to real tokens on each progress event and at completion", async () => {
+    const s = target(), progress = vi.fn();
+    const content = JSON.stringify({ translation: "實驗", glosses: [["w0", "這"], ["w4", "蠕變"]] });
+    const result = await analyze(s, config, new AbortController().signal, async () => response(content, true), 1, progress);
+    expect(result.glosses).toEqual([{ tokenIds: [s.tokens[0].id], meaning: "这" }, { tokenIds: [s.tokens[4].id], meaning: "蠕变" }]);
+    expect(progress.mock.calls[0][0].glosses).toEqual([]);
+    expect(progress.mock.calls[1][0].glosses).toEqual(result.glosses.slice(0, 1));
+    expect(progress.mock.calls.at(-1)![0]).toEqual(result);
+  });
+});
+
+describe("ID-keyed contextual meanings", () => {
+  it("publishes complete entries as they arrive, including escaped strings and repeated words", () => {
+    const input = wire(target("The pressure on the plate."));
+    const parser = new IncrementalTranslation(input, "word");
+    const prefix = '{"translation":"板上的压力。","glosses":{"w0":"该","w1":"压';
+    expect(parser.append(prefix)?.glosses).toEqual([{ tokenIds: ["w0"], meaning: "该" }]);
+    const rest = '力","w3":"这块","unknown":"x","w2":{"w2":"on"},"w4":"板"}}';
+    for (const char of rest) parser.append(char);
+    const expected = [["w0", "该"], ["w1", "压力"], ["w3", "这块"], ["w4", "板"]].map(([id, meaning]) => ({ tokenIds: [id], meaning }));
+    expect(parser.current?.glosses).toEqual(expected);
+    expect(parseInsight(prefix + rest, input).glosses).toEqual(expected);
+    expect(parser.work.scannedCharacters).toBe((prefix + rest).length);
+  });
+  it("accepts alternate explicit IDs without treating echoed source tokens as definitions", () => {
+    const input = wire(target());
+    const content = JSON.stringify({ translation: "译文", glosses: [
+      { w0: "wrong", meaning: "错" }, { w0: "The", meaning: "该" }, { id: "w1", text: "pressure" },
+      { id: "w1", text: "压力" }, { w2: "溶解", w3: "控制" }, { w4: "wrong", w9: "unknown" },
+      { id: "w4", text: "冲突", token: "w3" }, { id: "w5", text: "越界" }, { w1: "重复" }
+    ] });
+    const expected = ["该", "压力", "溶解", "控制"].map((meaning, i) => ({ tokenIds: ["w" + i], meaning }));
+    const parser = new IncrementalTranslation(input, "word");
+    for (const c of content) parser.append(c);
+    expect(parser.current?.glosses).toEqual(expected);
+    expect(parseInsight(content, input).glosses).toEqual(expected);
+  });
+  it("remaps IDs on the first visible update and ignores a damaged tail without a second call", async () => {
+    const s = target(), progress = vi.fn();
+    const content = '{"translation":"實驗","glosses":{"w0":"這","w4":"蠕變","w1":"半';
+    const fetcher = vi.fn(async () => response(content, true));
+    const result = await analyze(s, config, new AbortController().signal, fetcher, 2, progress);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(result.glosses).toEqual([{ tokenIds: [s.tokens[0].id], meaning: "这" }, { tokenIds: [s.tokens[4].id], meaning: "蠕变" }]);
+    expect(progress.mock.calls[0][0].glosses).toEqual([]);
+    expect(progress.mock.calls.at(-1)![0]).toEqual(result);
+  });
+});

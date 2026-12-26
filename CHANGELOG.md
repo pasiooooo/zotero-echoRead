@@ -4,6 +4,44 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-26
+
+### 中文
+
+EchoRead 2.0 可以在朗读 PDF 时同步显示整句译文和短语释义，也可以单独用本地词典查词、听发音。
+
+**[下载 2.0.0 安装包][xpi2]** · [使用说明][guide2] · 支持 Zotero 10.0.7 至 11.x
+
+- **从 1.5.2 升级**　可直接覆盖安装，沿用原有配置。新增的「本机快读」默认开启。如果希望单独划词也使用原来的语音服务，请在「阅读 → 划选与查词」关闭它。连续听读仍用所选语音服务。
+- **连续听读**　开启翻译后，首句、手动跳转和重听会等译文。默认开启「优先流畅播放」，自动续读时音频就绪后最多再等 1.5 秒，迟到的译文只补到仍在读的那一句。关闭后每句都等译文。
+- **短语释义**　在「翻译 → 词义模式」选择「允许按语义组合词组」。无需自填词表，插件可识别 14,859 条 WordNet 英文多词表达、常见词形、学术术语和段内定义的缩写。模型可在同一次翻译中补充短语。自定义短语优先，逐词高亮保留。
+- **划词导航**　选中单词后按 `[`、`]` 前后移动选区，按 `'` 重听。导航跟随词义模式，手动选中的已识别短语也能整组移动。听读和暂停期间仍按句操作。
+- **本地词典**　「显示本地词典释义」默认关闭。开启后选择欧路可导入的 MDict 词典目录或 MDX 文件，检查样本词条和录音。可单独指定配套 MDD。未命中时隐藏词典区域，关闭后收起相关设置，已配置的录音仍可用。
+- **词条显示**　支持本地样式、字体、图片与词条跳转。朗文 LDOCE5++ 支持展开词族、语料、搭配、同义词，切换中文、放大插图和点击音标。配色默认跟随 Zotero，可关闭自适应深色模式。插件不附带词典，不执行词典脚本。
+- **划词发音**　本机快读可用词典录音或按单词命名的音频文件。「尝试其他口音和词形」默认开启，优先查原词的首选口音，再试其他口音与原形，最后用系统语音。浮窗标明实际发音来源。预热音频输出，减少闲置后首音截断或整词无声。
+- **响应与稳定性**　优先显示短句译文，复用相同语境的查词结果和近期音频，提前加载下一句。Fish Audio 在支持时可边接收边播放。改进流式响应解析、遗漏词义的对齐和短暂故障重试，保留已经得到的译文。
+- **设置**　修改后自动保存。当前设置页按 `Ctrl+Z` 撤销，`Ctrl+Shift+Z` 或 `Ctrl+Y` 重做。最多保留 30 步，关闭后清空，密钥不进入历史。题头改为「界面语言」。
+
+### English
+
+EchoRead 2.0 shows the translation of the sentence you hear and the meaning of the phrase under the highlight. You can also look up words and play dictionary recordings offline.
+
+**[Download the 2.0.0 XPI][xpi2]** · [User guide][guide2en] · Zotero 10.0.7 through 11.x
+
+- **Upgrading from 1.5.2** — Install over the existing add-on to keep your profiles. **Use a local voice** starts on. Turn it off in **Reading → Selection and dictionary** to keep using your speech service for selections. Continuous reading keeps its configured voice.
+- **Continuous reading** — The first sentence, jumps and replays wait for translation when enabled. With **Prioritize smooth playback** on by default, ready audio waits up to 1.5 seconds on automatic advance. A late translation appears only while its sentence is current. Turn this off to wait every time.
+- **Phrase meanings** — Choose **Translation → Word meanings → Allow meaningful phrases**. EchoRead recognizes 14,859 English WordNet expressions, inflections, technical terms and initialisms defined in the paragraph. The model can add phrases in the same request. A custom list is optional and takes priority. Timed words stay individually highlighted.
+- **Selection shortcuts** — Press `[` or `]` to move and `'` to replay. Navigation follows **Word meanings** or a recognized phrase you selected by hand. During playback and pauses the keys still operate on sentences.
+- **Local dictionaries** — Enable **Show local dictionary entries** to select an Eudic-compatible MDict folder or MDX file, check sample entries and recordings, or attach an MDD. Missing entries leave no empty panel. Turning the option off hides its controls and keeps recordings available.
+- **Entry display** — Read entries with local styles, fonts, images and cross-references. LDOCE5++ supports word families, corpus examples, collocations, thesaurus sections, Chinese text, image zoom and clickable phonetics. Entries follow Zotero’s dark mode by default. EchoRead ships without dictionaries and does not run their scripts.
+- **Pronunciation** — Play dictionary audio or files named after words. **Try other accents and word forms** starts on. EchoRead tries the selected word in the preferred accent, then other accents and base forms before using the system voice. The popup identifies the source. Warming the audio output helps prevent clipped or silent starts.
+- **Responsiveness** — Short selections show translations first. Recent lookups and audio can be reused, the next clip is preloaded and Fish Audio can stream on supported systems. Improved handling of fragmented responses, missing word meanings and transient errors preserves available translations.
+- **Settings** — Changes save automatically. Use `Ctrl+Z` to undo and `Ctrl+Shift+Z` or `Ctrl+Y` to redo up to 30 changes. History closes with the pane and excludes keys. The header now reads **Interface language**.
+
+[xpi2]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.0/Zotero-EchoRead-2.0.0.xpi
+[guide2]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.0/README.md#readme-zh
+[guide2en]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.0/README.md#readme-en
+
 ## [1.5.2] - 2026-12-26
 
 ### Fixed

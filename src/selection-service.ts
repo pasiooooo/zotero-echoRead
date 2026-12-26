@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { buildDocument } from "./document";
-import { Pool, type Providers } from "./engine";
+import { Lru, Pool, type Providers } from "./engine";
 import { cancelled } from "./http";
 import { insightKey, RequestCache, SharedInsightCache } from "./insight-cache";
 import { ANALYSIS_CONTEXT_LIMIT, SELECTION_ANALYSIS_PROMPT_VERSION, SELECTION_TEXT_LIMIT, type SelectionAnalysis, type SelectionAnalysisRequest } from "./selection-analysis";
@@ -17,12 +17,18 @@ export class SelectionService {
   private paragraphs: RequestCache<SelectionTranslationRequest, string>;
   private analysisCache: RequestCache<SelectionAnalysisRequest, SelectionAnalysis>;
   private warmers = new Map<string, AbortController>();
+  // Background sentence fills must not displace recent explicit word lookups.
+  // Only small, fully resolved results are retained, with the exact context.
+  private lookups = new Lru<string>(128);
   private revision = 0;
   constructor(private providers: Providers, concurrency = 2) {
     this.scope = providers.insightScope || providers.cacheScope || "";
     const queue = new Pool(concurrency);
     this.insights = new SharedInsightCache((sentence, signal, attempts, progress) =>
-      queue.run(() => providers.insight(sentence, signal, attempts, progress), signal), signal => queue.markForeground(signal), this.scope);
+      queue.run(() => providers.insight(sentence, signal, attempts, progress), signal), signal => {
+        queue.markForeground(signal);
+        if (queue.full && !queue.isActive(signal)) this.insights.yieldBackground(signal, candidate => queue.isActive(candidate));
+      }, this.scope);
     this.paragraphs = new RequestCache(64, request => JSON.stringify([this.scope, SELECTION_TRANSLATION_PROMPT_VERSION, request.text]), (request, signal) => {
       if (!providers.selectionTranslation) throw new Error("当前翻译服务不支持整段划词翻译。");
       return providers.selectionTranslation(request, signal);
@@ -50,6 +56,7 @@ export class SelectionService {
     const parts = fragments.map(() => "");
     const progress = (index: number, text: string) => {
       check();
+      if (parts[index] === text) return;
       parts[index] = text;
       const firstMissing = parts.findIndex(part => !part);
       const ready = parts.slice(0, firstMissing < 0 ? parts.length : firstMissing).join(" ");
@@ -58,13 +65,23 @@ export class SelectionService {
     // Subscribe foreground work first. Only the bounded warmers survive popup dismissal.
     const selected = fragments.map(async (fragment, index) => {
       const target = fragmentSentence(fragment);
-      const cached = target !== fragment.sentence && this.insights.peek(fragment.sentence);
-      const translation = await (cached && this.gloss(fragment, cached)
-        || this.insights.get(target, signal, 2, value => progress(index, value.translation)).then(value => value.translation));
+      const partial = target !== fragment.sentence;
+      const key = partial && target.text.length <= 256 && target.paragraphText.length <= 8192 ? insightKey(target) : "";
+      const cached = partial && this.insights.peek(fragment.sentence);
+      const hit = key && this.lookups.get(key) || cached && this.gloss(fragment, cached);
+      if (hit) { progress(index, hit); return hit; }
+      const pending = this.insights.get(target, signal, 2, value => progress(index, value.translation));
+      const canWarm = index >= fragments.length - WARM_LIMIT;
+      // A full-sentence selection and its warm-up share one request. For a
+      // fragment, let the visible result finish before sending extra context.
+      if (!partial && canWarm) this.warm(fragment.sentence);
+      const { translation } = await pending;
+      check();
+      if (key && translation.length <= 1024) this.lookups.set(key, translation);
       progress(index, translation);
+      if (partial && canWarm) { check(); this.warm(fragment.sentence); }
       return translation;
     });
-    for (const fragment of fragments.slice(-WARM_LIMIT)) this.warm(fragment.sentence);
     const result = await Promise.all(selected);
     check(); return result.join(" ");
   }
@@ -89,9 +106,10 @@ export class SelectionService {
     this.analysisCache.cancelPending();
   }
 
+  cachedGlosses(sentence: SentenceRef) { return this.insights.peek(sentence)?.glosses; }
   cancelPending(): void { this.cancelSelection(); this.insights.cancelPending(); }
 
-  clear(): void { this.cancelPending(); this.insights.clear(); this.paragraphs.clear(); this.analysisCache.clear(); }
+  clear(): void { this.cancelPending(); this.insights.clear(); this.lookups.clear(); this.paragraphs.clear(); this.analysisCache.clear(); }
 
   private warm(sentence: SentenceRef): void {
     const key = insightKey(sentence);

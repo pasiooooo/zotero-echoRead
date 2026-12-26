@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { preferredPhrases } from "./gloss-units";
 import { apiRoot } from "./http";
 import type { Config, GlossMode, ProfileConfig, SpeechProfile, TranslationProfile, Voice } from "./types";
 
@@ -84,7 +85,9 @@ export function newSpeechProfile(id: string = crypto.randomUUID()): SpeechProfil
 export function defaultConfig(): ProfileConfig {
   return { schemaVersion: 2, speechProfiles: [newSpeechProfile("legacy-fish")],
     translationProfiles: [{ id: "legacy-translation", name: "上下文翻译", baseUrl: "", model: "", key: "", targetLanguage: "zh", excludedLanguages: ["zh"], glossMode: "word" }],
-    activeSpeechProfileId: "legacy-fish", activeTranslationProfileId: "legacy-translation", translationEnabled: true, selectionTranslationEnabled: true, selectionSpeechEnabled: true, selectionSpeechExcludedLanguages: ["zh"],
+    activeSpeechProfileId: "legacy-fish", activeTranslationProfileId: "legacy-translation", translationEnabled: true, selectionTranslationEnabled: true, selectionSpeechEnabled: true,
+    smoothPlayback: true, selectionLocalSpeech: true, selectionDictionaryEnabled: false, dictionaryDarkMode: true, expandDictionaryAudio: true,
+    selectionSpeechExcludedLanguages: ["zh"],
     shortcuts: { ...DEFAULT_SHORTCUTS }, buffering: { ...DEFAULT_BUFFERING }, consented: false,
     fish: { key: "", model: "", referenceId: "" }, translation: { key: "", baseUrl: "", model: "", targetLanguage: "zh", glossMode: "word" } };
 }
@@ -94,8 +97,15 @@ export function upgradeConfig(value: Config): ProfileConfig {
   Object.assign(result.speechProfiles[0], { key: value.fish?.key || "", model: value.fish?.model || "" });
   result.speechProfiles[0].voices.en.voiceId = value.fish?.referenceId || "";
   if (value.translation) Object.assign(result.translationProfiles[0], value.translation);
+  result.translationEnabled = value.translationEnabled ?? true;
   result.selectionTranslationEnabled = value.selectionTranslationEnabled ?? (value.translationEnabled !== false);
   result.selectionSpeechEnabled = value.selectionSpeechEnabled ?? true;
+  result.smoothPlayback = value.smoothPlayback ?? true;
+  result.pronunciationDictionary = value.pronunciationDictionary;
+  result.selectionDictionaryEnabled = value.selectionDictionaryEnabled === true;
+  result.dictionaryDarkMode = value.dictionaryDarkMode !== false;
+  result.expandDictionaryAudio = value.expandDictionaryAudio !== false;
+  result.selectionLocalSpeech = value.selectionLocalSpeech ?? true;
   if (value.selectionSpeechExcludedLanguages) result.selectionSpeechExcludedLanguages = value.selectionSpeechExcludedLanguages;
   result.consented = value.consented === true;
   return projectConfig(result);
@@ -115,17 +125,26 @@ export function projectConfig(config: ProfileConfig): ProfileConfig {
   config.selectionTranslationEnabled ??= config.translationEnabled !== false;
   if (typeof config.selectionTranslationEnabled !== "boolean") throw new Error("划词翻译开关无效。");
   config.selectionSpeechEnabled ??= true;
+  config.smoothPlayback ??= true;
+  if (typeof config.smoothPlayback !== "boolean") throw new Error("播放优先级设置无效。");
+  config.selectionLocalSpeech ??= true;
+  config.selectionDictionaryEnabled = config.selectionDictionaryEnabled === true;
+  config.dictionaryDarkMode = config.dictionaryDarkMode !== false;
+  config.expandDictionaryAudio = config.expandDictionaryAudio !== false;
+  if (typeof config.selectionLocalSpeech !== "boolean") throw new Error("本机快读开关无效。");
   if (typeof config.selectionSpeechEnabled !== "boolean") throw new Error("划选发音开关无效。");
   config.selectionSpeechExcludedLanguages = normalizeSpeechExcludedLanguages(config.selectionSpeechExcludedLanguages);
   for (const profile of config.translationProfiles) {
     profile.targetLanguage = translationTargetLanguage(profile.targetLanguage);
     profile.excludedLanguages = normalizeExcludedLanguages(profile.excludedLanguages);
     profile.glossMode = translationGlossMode(profile.glossMode);
+    if (profile.preferredPhrases) profile.preferredPhrases = preferredPhrases(profile.preferredPhrases);
   }
   const speech = config.speechProfiles.find(p => p.id === config.activeSpeechProfileId);
   const translation = config.translationProfiles.find(p => p.id === config.activeTranslationProfileId);
   config.fish = { key: speech?.protocol === "fish" ? speech.key : "", model: speech?.model || "", referenceId: speech?.voices[speech.defaultLanguage]?.voiceId || "" };
-  config.translation = translation ? { key: translation.key, baseUrl: translation.baseUrl, model: translation.model, targetLanguage: translation.targetLanguage, glossMode: translation.glossMode }
+  config.translation = translation ? { key: translation.key, baseUrl: translation.baseUrl, model: translation.model, targetLanguage: translation.targetLanguage, glossMode: translation.glossMode,
+    ...(translation.preferredPhrases?.length ? { preferredPhrases: translation.preferredPhrases } : {}) }
     : { key: "", baseUrl: "", model: "", targetLanguage: "zh", glossMode: "word" };
   return config;
 }

@@ -4,16 +4,27 @@ import { apiJSON } from "./discovery";
 import { cancelled, chatEndpoint, HttpError } from "./http";
 
 /** Only opt into controls documented for an identified provider/model family. */
-export function selectionChatOptions(config: TranslationConfig, tokens: number, json = false): Record<string, unknown> {
+function modelFamily(config: TranslationConfig) {
   const host = new URL(config.baseUrl).hostname, model = config.model.toLowerCase().split("/").at(-1)!;
   const deepseek = host === "api.deepseek.com" || /^deepseek-v4-(?:flash|pro)(?:$|[./-])/u.test(model);
   const openai = host === "api.openai.com";
   const reasoning = /^(?:gpt-[56](?:[.-]|$)|o[134](?:[.-]|$))/u.test(model);
+  return { model, deepseek, openai, reasoning };
+}
+
+function controls({ deepseek, reasoning }: ReturnType<typeof modelFamily>): Record<string, unknown> {
+  return deepseek ? { thinking: { type: "disabled" } } : reasoning ? { reasoning_effort: "low" } : {};
+}
+
+export const reasoningOptions = (config: TranslationConfig) => controls(modelFamily(config));
+
+export function selectionChatOptions(config: TranslationConfig, tokens: number, json = false): Record<string, unknown> {
+  const family = modelFamily(config), { model, deepseek, openai, reasoning } = family;
   const jsonModel = /^(?:gpt-(?:4o|4\.1|[56])|o[134])(?:[.-]|$)/u.test(model);
   const budget = reasoning ? Math.max(tokens, 12_288) : tokens;
   return {
     ...(openai || reasoning && !deepseek ? { max_completion_tokens: budget } : { max_tokens: budget }),
-    ...(deepseek ? { thinking: { type: "disabled" } } : reasoning ? { reasoning_effort: "low" } : {}),
+    ...controls(family),
     ...(json && (deepseek || jsonModel) ? { response_format: { type: "json_object" } } : {})
   };
 }

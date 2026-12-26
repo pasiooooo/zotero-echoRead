@@ -5,7 +5,7 @@ import { Engine, type AudioOutput } from "../src/engine";
 import { defaultConfig } from "../src/profiles";
 import { createProviders } from "../src/providers";
 import { SelectionService } from "../src/selection-service";
-import type { TextSelection } from "../src/selection-model";
+import { fragmentSentence, type TextSelection } from "../src/selection-model";
 import { analyze, PROMPT_VERSION } from "../src/translation";
 import type { Fetcher, SentenceInsight, SentenceRef, SpeechClip, SpeechProtocol } from "../src/types";
 
@@ -148,5 +148,34 @@ describe("only request meanings that playback can display", () => {
       expect(await service.translate(selection(target, "rock", "word"), signal())).toBe("岩石");
       expect(targets).toEqual([target.text, "rock"]);
     } finally { engine.stop(); service.clear(); }
+  });
+});
+
+describe("foreground translation latency", () => {
+  it("keeps both sides of word context without requesting a redundant glossary", async () => {
+    const word = fragmentSentence(selection(model("High pressure deforms rock.").sentences[0], "pressure", "word").fragments[0]);
+    const fetcher: Fetcher = async (_url, init) => {
+      const body = JSON.parse(String(init.body)), { messages } = body;
+      expect(JSON.parse(messages[1].content)).toEqual({ targetLanguage: "zh", before: "High", target: "pressure", after: "deforms rock." });
+      expect(messages[0].content).toContain("single target word");
+      expect(messages[0].content).not.toContain("glosses");
+      expect(body).not.toHaveProperty("thinking"); expect(body).not.toHaveProperty("reasoning_effort");
+      return json(JSON.stringify({ translation: "压力" }));
+    };
+    const result = await analyze(word, translation, signal(), fetcher, 1);
+    expect(result.translation).toBe("压力");
+  });
+  it.each([["deepseek-v4-flash", "thinking"], ["gpt-5-mini", "reasoning_effort"]])("backs off unsupported %s controls without dropping streaming", async (modelName, field) => {
+    const requests: any[] = [], input = model().sentences[0];
+    const fetcher: Fetcher = async (_url, init) => {
+      const request = JSON.parse(String(init.body)); requests.push(request);
+      return field in request ? new Response("Unsupported parameter " + field, { status: 400 }) : json(reply());
+    };
+    const cfg = { ...translation, model: modelName, baseUrl: "https://reject.example/v1" };
+    for (let i = 0; i < 2; i++) await analyze(input, cfg, signal(), fetcher, 1);
+    expect(requests).toHaveLength(3);
+    expect(requests[0]).toHaveProperty(field);
+    expect(requests.every(r => r.stream)).toBe(true);
+    expect(requests.slice(1).every(r => !(field in r))).toBe(true);
   });
 });

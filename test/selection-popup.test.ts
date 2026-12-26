@@ -1,5 +1,6 @@
 import { fc, cases } from "./properties";
 import { describe, expect, it, vi } from "vitest";
+import * as dictionary from "../src/dictionary";
 import { SelectionPopup } from "../src/selection-popup";
 import type { ScreenRect } from "../src/zotero-adapter";
 import { paragraphRoleCase } from "./fixtures/selection-replies";
@@ -16,6 +17,39 @@ class NodeStub {
   addEventListener() {}
   all(): NodeStub[] { return [this, ...this.children.flatMap(child => child.all())]; }
 }
+describe("dictionary visibility", () => {
+  const source = { kind: "mdict", index: "/dictionary.mdx", accent: "us" } as const;
+  const make = () => Object.assign(Object.create(SelectionPopup.prototype), {
+    selection: { kind: "word", text: "qzxcover" }, root: { append: vi.fn() },
+    card: { dataset: {} }, schedulePlacement: vi.fn(), disposed: false,
+  });
+  it.each(["missing", "recordings", "unavailable"] as const)("leaves the normal popup untouched for %s", async state => {
+    const lookup = vi.spyOn(dictionary, "lookupDefinition").mockResolvedValueOnce({ state });
+    try {
+      const popup = make();
+      const pending = popup.showDictionary(source, false);
+      expect(popup.root.append).not.toHaveBeenCalled();
+      await pending;
+      expect(lookup).toHaveBeenCalledWith(source, "qzxcover");
+      expect(popup.dictionary).toBeUndefined();
+      expect(popup.card.dataset).toEqual({});
+      expect(popup.root.append).not.toHaveBeenCalled();
+      expect(popup.schedulePlacement).not.toHaveBeenCalled();
+    } finally { lookup.mockRestore(); }
+  });
+  it("ignores a late dictionary hit after moving the selection", async () => {
+    const lookup = vi.spyOn(dictionary, "lookupDefinition").mockResolvedValueOnce({ state: "found" } as dictionary.LookupResult);
+    try {
+      const popup = make();
+      const pending = popup.showDictionary(source, true);
+      popup.disposed = true;
+      await pending;
+      expect(popup.root.append).not.toHaveBeenCalled();
+      expect(popup.dictionary).toBeUndefined();
+    } finally { lookup.mockRestore(); }
+  });
+});
+
 describe("sentence ownership in the analysis view", () => {
   it("puts the paragraph role and meaning on one annotation line and colours equal prefixes equally", () => {
     const doc = { createElementNS: () => new NodeStub(doc) }, analysis = new NodeStub(doc), source = new NodeStub(doc);
@@ -98,8 +132,11 @@ describe("complete and copyable panel diagnostics", () => {
     const doc = { createElementNS: () => new NodeStub(doc) }, analysis = new NodeStub(doc), translation = new NodeStub(doc);
     const popup = Object.assign(Object.create(SelectionPopup.prototype), { disposed: false, root: { ownerDocument: doc }, analysis, translation,
       source: new NodeStub(doc), retry: new NodeStub(doc), selection: { text: "Original selection.", kind: "sentence" }, position: vi.fn() });
+    popup.card = { dataset: { placement: "visible" } }; popup.schedulePlacement = vi.fn();
     popup.failed("analysis", "invalid", "[analysis detail]"); popup.failed("translation", "temporary", "[old translation detail]");
+    popup.translated("Recovered translation.");
     popup.translated("Recovered translation.", true);
+    expect(popup.schedulePlacement).toHaveBeenCalledTimes(1);
     expect(popup.copyText()).toContain("[analysis detail]"); expect(popup.copyText()).toContain("Recovered translation.");
     expect(popup.copyText()).not.toContain("[old translation detail]");
   });

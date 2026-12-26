@@ -157,6 +157,7 @@
 .l4r-settings input.l4r-shortcut, .l4r-settings input[type="number"] {
   width: min(42%, 132px); text-align: center; font-variant-numeric: tabular-nums;
 }
+.l4r-settings .l4r-group > .l4r-shortcut-hint { display: block; padding: 9px 14px; }
 .l4r-settings input.l4r-shortcut { cursor: pointer; }
 .l4r-settings input.l4r-shortcut:focus { border-color: var(--accent); color: var(--accent); }
 .l4r-settings input.l4r-shortcut[data-action="stop"] { background: transparent; cursor: default; box-shadow: none; color: var(--muted); }
@@ -175,7 +176,15 @@
 .l4r-settings .l4r-settings-message { white-space: pre-wrap; margin: 0 0 10px 3px; }
 .l4r-settings .l4r-settings-message:empty { display: none; }
 .l4r-settings .l4r-settings-message[data-error="true"] { color: var(--danger); }
-.l4r-settings footer { display: flex; justify-content: flex-end; background: transparent; }
+.l4r-settings .l4r-dictionary > small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.l4r-settings #l4r-dictionary-status[data-result=error] { color: var(--danger); }
+.l4r-settings #l4r-dictionary-status[data-result=verified] { color: var(--ink); }
+.l4r-settings .l4r-dictionary > small[hidden] { display: none; }
+.l4r-settings .l4r-dictionary-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 14px 4px; }
+.l4r-settings .l4r-dictionary-tools > span { margin-inline-end: auto; font-weight: 500; }
+.l4r-settings .l4r-dictionary > small { display: block; padding: 0 14px 9px; overflow-wrap: anywhere; }
+.l4r-settings .l4r-dictionary > label { border-top: 1px solid var(--line); }
+.l4r-settings .l4r-dictionary-tools button { min-height: 26px; padding: 3px 9px; font-size: 12px; }
 .l4r-settings .l4r-primary { min-width: 72px; }
 .l4r-settings .l4r-primary:enabled { background: #006ee6; border-color: #0000000d; color: white; }
 .l4r-settings .l4r-primary:enabled:hover { background: #0064d1; }

@@ -36,6 +36,10 @@ describe("installable independent add-on", () => {
     expect(icon).toContain('viewBox="0 0 48 48"');
     expect(icon).not.toMatch(/<script|<image|<foreignObject|href=/iu);
     expect(zip.readAsText("content/preferences.css")).toContain(".l4r-settings");
+    const notices = zip.readAsText("THIRD_PARTY.md");
+    expect(notices).toContain("readest/js-mdict");
+    expect(notices).toContain("minilzo-js");
+    expect(notices).toContain("fflate");
     const feed = JSON.parse(readFileSync("updates.json", "utf8"));
     const xpi = `Zotero-EchoRead-${version}.xpi`;
     expect(feed).toEqual({ addons: { "listening4reading@local": { updates: [{
