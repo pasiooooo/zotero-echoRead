@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { bindAddonDescription } from "./addon-description";
 import { WindowBindings } from "./window-bindings";
 import { HtmlAudioOutput } from "./audio";
 import { PLUGIN_NAME } from "./branding";
@@ -24,6 +25,7 @@ let active: ReaderController | undefined;
 let observer: string | undefined;
 let running = false;
 let paneID: string | undefined;
+let unbindDescription: (() => void) | undefined;
 const preferenceViews = new Map<Window, () => void>();
 
 export class ReaderController {
@@ -476,6 +478,14 @@ export async function startup(options: { providerFactory?: ProviderFactory; voic
       }
     }
   }, ["tab"], ID);
+  if (typeof ChromeUtils !== "undefined") {
+    try {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      const addon = await AddonManager.getAddonByID(ID);
+      if (!running) return;
+      if (addon?.id === ID) unbindDescription = bindAddonDescription(addon);
+    } catch (error) { Zotero.logError(error); }
+  }
   // Each already open reader is handled on its own: one that fails or is slow to initialise
   // must not leave the remaining readers without controls.
   await Promise.all([...Zotero.Reader._readers].map(async (reader: any) => {
@@ -494,6 +504,7 @@ export async function startup(options: { providerFactory?: ProviderFactory; voic
 
 export async function shutdown(): Promise<void> {
   running = false;
+  unbindDescription?.(); unbindDescription = undefined;
   Zotero.Reader.unregisterEventListener("renderToolbar", renderToolbar);
   if (observer) Zotero.Notifier.unregisterObserver(observer);
   observer = undefined;

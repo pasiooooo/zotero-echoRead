@@ -85,12 +85,14 @@
 .l4r-settings header, .l4r-settings .l4r-heading, .l4r-settings .l4r-subheading, .l4r-settings h2 {
   display: flex; align-items: center; gap: 12px;
 }
-.l4r-settings header { gap: 14px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+.l4r-settings header { gap: 14px; justify-content: space-between; flex-wrap: wrap; min-height: 44px; margin: 0 0 16px; }
 .l4r-settings .l4r-heading { flex: 1 1 270px; }
-.l4r-settings .l4r-heading img { display: block; width: 40px; height: 40px; flex: none; }
+/* The compact SVG fills 46/48 of its viewBox. Keep the visible header badge near 36px. */
+.l4r-settings .l4r-heading img { display: block; width: 40px; height: 40px; padding: 1px; flex: none; }
 .l4r-settings h1 { font: 650 20px/1.32 system-ui, sans-serif; letter-spacing: -.018em; }
 .l4r-settings :is(p, small), .l4r-settings header label { font-size: 12px; font-weight: 400; line-height: 1.5; color: var(--muted); }
-.l4r-settings header .l4r-language { display: flex; flex: none; max-width: 100%; gap: 9px; align-items: center; flex-wrap: wrap; }
+.l4r-settings .l4r-intro p { line-height: 17.6px; }
+.l4r-settings header .l4r-language { display: grid; grid-template-columns: auto auto; flex: none; max-width: 100%; gap: 2px 9px; align-items: center; }
 .l4r-settings #l4r-settings-language { width: auto; min-width: 124px; font-size: 13px; color: var(--ink); }
 .l4r-settings .l4r-tabs {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;

@@ -6,6 +6,8 @@ CHANGELOG.md
 LICENSE
 README.md
 THIRD_PARTY.md
+addon/_locales/en/messages.json
+addon/_locales/zh/messages.json
 addon/bootstrap.js
 addon/content/icon.svg
 addon/content/preferences.css
@@ -27,6 +29,7 @@ services/index-bridge/README.md
 services/index-bridge/server.py
 services/index-bridge/test_server.py
 services/index-bridge/voices.example.json
+src/addon-description.ts
 src/audio.ts
 src/branding.ts
 src/discovery.ts
@@ -69,6 +72,7 @@ src/window-bindings.ts
 src/zotero-adapter.ts
 test/academic-sentences.test.ts
 test/adapter.test.ts
+test/addon-description.test.ts
 test/audio.test.ts
 test/bench/main.ts
 test/build.test.ts

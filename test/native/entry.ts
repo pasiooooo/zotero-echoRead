@@ -1,4 +1,6 @@
 // This entrypoint is only bundled into a fresh, isolated test profile.
+import en from "../../addon/_locales/en/messages.json";
+import zh from "../../addon/_locales/zh/messages.json";
 import { getControllers, startup as startPlugin, shutdown as stopPlugin } from "../../src/main";
 import { disposeSettingsCache, loadConfig, saveConfig } from "../../src/settings";
 import { ZoteroAdapter } from "../../src/zotero-adapter";
@@ -1142,6 +1144,11 @@ export async function startup(): Promise<void> {
     const settingsRoot = settingsDoc.querySelector(".l4r-settings") as HTMLElement;
     const pageIcon = settingsDoc.querySelector(".l4r-heading img") as HTMLImageElement;
     const liveTitles = [...settingsDoc.querySelectorAll("#l4r-preferences h1")].filter((el: Element) => el.getBoundingClientRect().height > 0);
+    const header = settingsRoot.querySelector("header")!.getBoundingClientRect();
+    const badge = pageIcon.getBoundingClientRect();
+    report.settingsHeaderAligned = badge.width === 40 && badge.height === 40
+      && Math.abs(liveTitles[0].getBoundingClientRect().left - badge.right - 12) < 1
+      && (header.width < 540 || Math.abs(header.height - 44) < 1);
     report.settingsLayout = liveTitles.length === 1 && pageIcon.getBoundingClientRect().width === 40
       && settingsRoot.scrollWidth <= settingsRoot.clientWidth + 1
       && settingsRoot.querySelectorAll('input[role="switch"]').length === 5;
@@ -1243,6 +1250,11 @@ export async function startup(): Promise<void> {
     const toggleShortcut = preferences.document.querySelector('input[data-action="toggle"]') as HTMLInputElement;
     toggleShortcut.dispatchEvent(new preferences.KeyboardEvent("keydown", Cu.cloneInto({ key: "q", altKey: true, bubbles: true, cancelable: true }, preferences)));
     const save = settingsDoc.querySelector("#l4r-save") as HTMLButtonElement;
+    const hostChinese = /^zh(?:[-_]|$)/i.test(Zotero.locale);
+    const automatic = (hostChinese ? zh : en).description.message;
+    const override = (hostChinese ? en : zh).description.message;
+    setLocale(hostChinese ? "en-US" : "zh-CN");
+    report.descriptionIgnoresDraft = addon.description === automatic;
     save.click();
     const savedUntil = Date.now() + 3_000; let persisted = await loadConfig();
     while (persisted.speechProfiles.length !== 2 && Date.now() < savedUntil) { await Zotero.Promise.delay(25); persisted = await loadConfig(); }
@@ -1255,7 +1267,10 @@ export async function startup(): Promise<void> {
     report.phraseModeSaved = persisted.translationProfiles[0].glossMode === "phrase";
     report.modelSelectionsSaved = persisted.speechProfiles[0].model === "s2.1-pro-free" && persisted.translationProfiles[0].model === "fast-translation";
     report.saveDisabledAfterSuccess = saveControl.disabled;
+    report.descriptionFollowsSave = (await AddonManager.getAddonByID(addon.id)).description === override;
+    persisted.settingsLanguage = "auto";
     persisted.activeSpeechProfileId = persisted.speechProfiles[0].id; persisted.shortcuts.toggle = "Alt+R"; await saveConfig(persisted);
+    report.descriptionFollowsHost = addon.description === automatic;
     preferences.close();
     await checkpoint("excluded-language-native-playback");
     parent.setField("language", "Chinese"); await parent.saveTx(); controller.settingsChanged(); (controller as any).restartIndex = 0;
@@ -1321,6 +1336,7 @@ export async function startup(): Promise<void> {
     };
     const restartDoc = layoutReader._iframeWindow.document as Document;
     await stopPlugin();
+    report.descriptionRemovedOnStop = !Object.hasOwn(addon, "description");
     report.toolbarShutdownCleansSection = !restartDoc.querySelector(".l4r-controls") && !restartDoc.querySelector(".toolbar .custom-sections .section:empty");
     await startPlugin();
     await until(() => getControllers().some(c => c.reader === layoutReader), "Controls did not mount in the already open reader");
@@ -1349,7 +1365,8 @@ export async function startup(): Promise<void> {
       && report.dynamicSplitCtrlClick && report.dynamicSplitEscape && report.splitCloseRestoresPrimary
       && report.saveInitiallyDisabled && report.noSaveExplanation && report.profileNamesOutsideAdvanced && report.saveEnabledOnEdit && report.saveDisabledAfterUndo
       && report.catalogRefreshKeepsClean && report.speechNativeModelSelection && report.translationNativeModelSelection && report.modelsUndoRestoresClean
-      && report.settingsLayout && report.settingsLanguagePreview && report.pluginIconLoaded && report.saveDisabledAfterSuccess
+      && report.descriptionIgnoresDraft && report.descriptionFollowsSave && report.descriptionFollowsHost && report.descriptionRemovedOnStop
+      && report.settingsLayout && report.settingsHeaderAligned && report.settingsLanguagePreview && report.pluginIconLoaded && report.saveDisabledAfterSuccess
       && report.nativeTranslationTargetLanguage && report.translationLanguageFieldsVisible && report.translationLanguageEditMarksDirty && report.translationLanguageUndoRestoresClean
       && report.translationLanguagesSaved && report.excludedLanguageKeepsSpeech && report.excludedLanguageSkipsAllAnalysis && report.excludedLanguageHidesTranslations
       && report.excludedLanguageKeepsGlobalSetting && report.languageOverrideRestoresTranslation && report.pluginAuthorVisible && report.pluginRepositoryVisible

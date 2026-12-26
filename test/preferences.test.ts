@@ -114,11 +114,32 @@ describe("preferences interactions", () => {
     expect(get("l4r-save").disabled).toBe(true);
   });
 
+  it("1.5.2/2 1.5.2/4 — the title, 40px badge and synchronized translation summary survive tab and language changes", async () => {
+    vi.stubGlobal("rootURI", "chrome://test/");
+    try {
+      const { win, get } = await mount();
+      const header = win.document.body.all().find(el => el.tagName === "header")!;
+      const badge = header.all().find(el => el.tagName === "img")!;
+      const language = get("l4r-settings-language");
+      fc.assert(fc.property(fc.constantFrom("zh-CN", "en-US", "auto"), fc.integer({ min: 0, max: 2 }), (locale, tab) => {
+        get("l4r-tab-" + tab).click();
+        language.value = locale; language.emit("change");
+        expect(header.all().filter(el => el.tagName === "img")).toEqual([badge]);
+        expect(badge).toMatchObject({ width: 40, height: 40, src: "chrome://test/content/icon.svg" });
+        expect(header.all().find(el => el.tagName === "h1")?.text()).toBe("Zotero EchoRead");
+        expect(header.all().find(el => el.tagName === "p")?.text()).toBe(locale === "en-US"
+          ? "Listen to PDFs with synced translations." : "逐句朗读 PDF，同步显示译文。");
+      }), cases(24));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("relabels the live pane without rebuilding drafts, changing the target language or calling a service", async () => {
-    const { get, fetcher } = await mount(), selector = get("l4r-settings-language");
+    const { get, fetcher, win } = await mount(), selector = get("l4r-settings-language");
+    expect(win.document.body.text()).toContain("逐句朗读 PDF，同步显示译文。");
     const name = get("l4r-translation-name"), key = get("l4r-translation-key"), model = get("l4r-translation-model");
     get("l4r-tab-1").click();
     selector.value = "en-US"; selector.emit("change");
+    expect(win.document.body.text()).toContain("Listen to PDFs with synced translations.");
     expect(get("l4r-tab-1").text()).toBe("Translation"); expect(get("l4r-save").disabled).toBe(false);
     selector.value = "auto"; selector.emit("change");
     expect(get("l4r-save").disabled).toBe(true);

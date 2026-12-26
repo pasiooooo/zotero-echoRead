@@ -228,7 +228,7 @@ export async function mountPreferences(win: Window, invalidate: () => void, fetc
     image.width = image.height = 40; title.append(image);
   }
   const intro = group(title, "l4r-intro"); text(intro, PLUGIN_NAME, "h1");
-  text(intro, ["逐句听读 PDF，划选文字查看翻译和解析。", "Listen to PDFs and translate selected text."]);
+  text(intro, ["逐句朗读 PDF，同步显示译文。", "Listen to PDFs with synced translations."]);
   const language = select(header, ["设置语言", "Settings language"], [
     ["auto", ["跟随 Zotero", "Follow Zotero"]], ["en-US", "English"], ["zh-CN", "简体中文"]
   ], settingsLanguage(config.settingsLanguage), "l4r-settings-language");

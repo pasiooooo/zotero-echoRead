@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-26
+
+### Fixed
+
+- 插件管理器里的 EchoRead 描述跟随已保存的设置语言。可选简体中文、English 或跟随 Zotero。保存后立即更新已打开的插件管理器，无需重启。
+- 调整书本声波图标的大小和设置页题头的间距，与 Quick Switcher 和 Suppl 对齐。题头和插件描述突出逐句朗读 PDF 时同步显示译文的功能。
+- The plugin manager now shows EchoRead’s description in the saved settings language. Choose English, Simplified Chinese or Follow Zotero. Saving updates an open plugin manager immediately.
+- Adjusted the icon and settings header to match Quick Switcher and Suppl. The new wording highlights synchronized translations during PDF narration.
+
 ## [1.5.1]
 
 ### Changed

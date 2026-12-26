@@ -6,7 +6,7 @@
 
 ## 中文
 
-在 Zotero 的 PDF 阅读器里，按 `Alt+R` 从当前句开始听读。遇到长句，选中原文就能看到句子成分、词组释义和整句翻译。选中一段时，浮窗会标出各句在段落中的作用。
+在 Zotero 的 PDF 阅读器里，按 `Alt+R` 从当前句开始朗读。启用听读翻译后，读到哪一句，就同步显示哪一句的译文。遇到长句，选中原文就能看到句子成分、词组释义和整句翻译。选中一段时，浮窗会标出各句在段落中的作用。
 
 ![在 Zotero 中选中一句英文，原文下方按主语、谓语和介词短语对齐显示中文释义与整句译文。](docs/demo/selection-sentence.png)
 
@@ -20,7 +20,7 @@
 2. 打开「设置 → Zotero EchoRead」。在「阅读 → 服务发送范围」查看会发送哪些内容，确认后再启用服务。右上角的「设置语言」可跟随 Zotero 或选择简体中文、English，不影响译文语言。
 3. **只想查词或翻译**，在「翻译」填入兼容 OpenAI Chat Completions 的服务地址、API Key 和模型。在「阅读」中关闭「仅划选时自动发音」即可静默查词。
 4. **想听读**，在「语音」选择下表中的一种协议，填入对应配置，选择音色。只听原文时可在「翻译」页关闭「听读时显示上下文翻译与词义」。
-5. 点击页尾「保存」应用所有标签页的更改，再打开 PDF。
+5. 点击页尾「保存」应用所有标签页的更改。插件管理器中的 EchoRead 描述也会随设置语言更新。
 
 从使用占位更新地址的旧版升级，请手动安装一次公开版 XPI。插件 ID 保持不变，后续版本通过[更新清单][updates]检查更新。
 
@@ -73,7 +73,7 @@ npm run build
 
 ## English
 
-EchoRead reads PDFs aloud in Zotero and follows the current sentence. Double-click a word for its meaning in context. Select a sentence to see how the phrases fit together, or select a paragraph to see what each sentence contributes. The screenshots above use a synthetic PDF and sample responses in Zotero 11. The settings pane follows Zotero or lets you choose English or Simplified Chinese. Reader controls and some service messages remain in Chinese.
+EchoRead reads PDFs aloud in Zotero. Turn on translations to see each sentence’s translation as you hear it. Double-click a word for its meaning in context. Select a sentence to see how the phrases fit together, or select a paragraph to see what each sentence contributes. The screenshots above use a synthetic PDF and sample responses in Zotero 11. The settings pane follows Zotero or lets you choose English or Simplified Chinese. Reader controls and some service messages remain in Chinese.
 
 ### Install and configure
 
@@ -81,7 +81,7 @@ EchoRead reads PDFs aloud in Zotero and follows the current sentence. Double-cli
 2. Open Settings → Zotero EchoRead. Select English in **Settings language** (设置语言) if needed. Under **Reading → Data sharing**, check what is sent to the selected services and opt in if you agree.
 3. For translation only, configure a Chat Completions-compatible endpoint, API key and model in **Translation**. For silent lookups, turn off **Speak selected text** in **Reading**.
 4. For listening, use **Speech** to choose Fish Audio, OpenAI Realtime, an OpenAI-compatible speech endpoint or a separately hosted [IndexTTS bridge](services/index-bridge/README.md). Pick a voice. For speech alone, turn off **Show translations and word meanings while reading** in **Translation**. Fish Audio can follow words or phrases when it provides usable timestamps. The other protocols follow sentences.
-5. Click **Save** at the bottom to apply changes across all tabs. The settings language is independent of your translation target.
+5. Click **Save** at the bottom to apply changes across all tabs. The plugin manager description updates as soon as you save the settings language. Your translation target stays the same.
 
 Older builds with a placeholder update address require one manual installation. The add-on ID is unchanged. Future releases use the [update feed][updates].
 

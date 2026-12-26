@@ -100,6 +100,20 @@ function readStored(raw = storedText()): any {
   try { return JSON.parse(raw); }
   catch { throw new Error("本机配置 JSON 无效，已保留原值，请先修复而非覆盖。"); }
 }
+// Metadata needs only the saved UI language. Never open the login manager
+// or migrate a legacy configuration just to display it in the add-ons list.
+export function watchSettingsLanguage(apply: (value?: string) => void): () => void {
+  const observer = { observe() {
+    let language: string | undefined;
+    try { language = readStored()?.settingsLanguage; }
+    catch { /* Keep invalid settings intact and follow Zotero for now. */ }
+    apply(language);
+  } };
+  observer.observe();
+  Services.prefs.addObserver(PREF, observer);
+  return () => Services.prefs.removeObserver(PREF, observer);
+}
+
 function profiles(config: ProfileConfig): Profile[] { return [...config.speechProfiles, ...config.translationProfiles]; }
 function validate(config: ProfileConfig): void {
   if (config.schemaVersion !== 2) throw new Error("不支持的配置版本。");

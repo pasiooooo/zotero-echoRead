@@ -8,12 +8,16 @@ export function settingsLanguage(value?: string): Language {
   return value === "en-US" || value === "zh-CN" ? value : "auto";
 }
 
+export function resolveSettingsLanguage(language: Language, locale: string) {
+  if (language !== "auto") return language;
+  return /^zh(?:[-_]|$)/i.test(locale) ? "zh-CN" : "en-US";
+}
+
 // Only bind copy that we own. Never translate or recreate editable values,
 // profile names, model IDs or voice names when switching the settings language.
 export function preferenceLabels(initial: Language = "auto", locale = "zh-CN") {
   const bindings = new WeakMap<HTMLElement, Copy>();
-  const resolve = (language: Language) => language === "auto" ? (/^zh(?:[-_]|$)/i.test(locale) ? "zh-CN" : "en-US") : language;
-  let language = resolve(initial);
+  let language = resolveSettingsLanguage(initial, locale);
   const t = (caption: Caption) => typeof caption === "string" ? caption : caption[language === "zh-CN" ? 0 : 1];
   function apply(node: HTMLElement, copy: Copy) {
     if (copy.text !== undefined) node.textContent = t(copy.text);
@@ -33,7 +37,7 @@ export function preferenceLabels(initial: Language = "auto", locale = "zh-CN") {
   }
   return { t, bind, get language() { return language; },
     switchTo(root: HTMLElement, selection: Language) {
-      language = resolve(selection);
+      language = resolveSettingsLanguage(selection, locale);
       root.lang = language;
       refresh(root);
     }

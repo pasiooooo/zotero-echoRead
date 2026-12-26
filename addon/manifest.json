@@ -1,8 +1,9 @@
 {
   "manifest_version": 2,
   "name": "Zotero EchoRead",
-  "version": "1.5.1",
-  "description": "在 Zotero PDF 阅读器中逐句听读、划词翻译和分析句子结构。Read aloud, translate selections and explore sentence structure in Zotero PDFs.",
+  "version": "1.5.2",
+  "description": "__MSG_description__",
+  "default_locale": "en",
   "author": "pasiooooo",
   "homepage_url": "https://github.com/pasiooooo/zotero-echoRead",
   "applications": {

@@ -22,9 +22,15 @@ describe("installable independent add-on", () => {
     expect(manifest.applications.zotero).toMatchObject({ id: "listening4reading@local", strict_min_version: "10.0.7", strict_max_version: "11.*" });
     expect(manifest.applications.zotero.update_url).toBe("https://raw.githubusercontent.com/pasiooooo/zotero-echoRead/main/updates.json");
     expect(zip.getEntries().map((e: { entryName: string }) => e.entryName).sort()).toEqual([
-      "LICENSE", "THIRD_PARTY.md", "bootstrap.js", "content/icon.svg", "content/main.js",
+      "LICENSE", "THIRD_PARTY.md", "_locales/en/messages.json", "_locales/zh/messages.json", "bootstrap.js", "content/icon.svg", "content/main.js",
       "content/preferences.css", "content/preferences.js", "content/preferences.xhtml", "manifest.json"
     ]);
+    expect(manifest).toMatchObject({ description: "__MSG_description__", default_locale: "en" });
+    for (const [locale, sample] of [["en", "synced translations"], ["zh", "同步显示译文"]]) {
+      const { description } = JSON.parse(zip.readAsText(`_locales/${locale}/messages.json`));
+      expect(description.message).toContain(sample);
+      expect(description.message.length).toBeLessThanOrEqual(132);
+    }
     expect(Object.values(manifest.icons)).toEqual(Array(4).fill("content/icon.svg"));
     const icon = zip.readAsText("content/icon.svg");
     expect(icon).toContain('viewBox="0 0 48 48"');
