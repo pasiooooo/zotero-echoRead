@@ -1,0 +1,16 @@
+{
+  "voices": [
+    {
+      "id": "english-reference",
+      "name": "My authorized English reference",
+      "languages": ["en"],
+      "reference": "recordings/english.wav"
+    },
+    {
+      "id": "chinese-reference",
+      "name": "My authorized Chinese reference",
+      "languages": ["zh"],
+      "reference": "recordings/chinese.wav"
+    }
+  ]
+}

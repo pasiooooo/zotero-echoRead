@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: python3 -B -m unittest discover -s services/index-bridge -p "test_*.py"
+      - run: npm run build
+      - name: Verify update digest and public source inventory
+        run: |
+          git diff --exit-code -- updates.json
+          git ls-files | LC_ALL=C sort | diff -u scripts/source-files.txt -
+      - run: npm audit --audit-level=high

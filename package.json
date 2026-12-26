@@ -1,0 +1,43 @@
+{
+  "name": "zotero-echoread",
+  "version": "1.5.1",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run",
+    "build": "node scripts/build.mjs",
+    "bench": "node scripts/bench.mjs",
+    "prove": "python -B scripts/prove.py",
+    "release:prepare": "node scripts/release.mjs",
+    "test:native": "node scripts/native-test.mjs",
+    "sandbox": "node scripts/native-test.mjs --interactive",
+    "test:bridge": "python -B -m unittest discover -s services/index-bridge -p \"test_*.py\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "adm-zip": "^0.6.1",
+    "esbuild": "^0.28.2",
+    "fast-check": "^4.11.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0"
+  },
+  "homepage": "https://github.com/pasiooooo/zotero-echoRead",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pasiooooo/zotero-echoRead.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pasiooooo/zotero-echoRead/issues"
+  },
+  "author": "pasiooooo",
+  "description": "Read aloud, translate selections and explore sentence structure in Zotero PDFs.",
+  "keywords": [
+    "zotero",
+    "zotero-plugin",
+    "pdf-reader",
+    "text-to-speech",
+    "translation"
+  ]
+}
