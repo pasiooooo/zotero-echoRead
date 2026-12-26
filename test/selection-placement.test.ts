@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { placeSelectionPopup, type SelectionPopupPlacement } from "../src/selection-placement";
+import { fc, cases } from "./properties";
+import { canKeepSelectionSpace, placeSelectionPopup, selectionSpace, type SelectionPopupPlacement } from "../src/selection-placement";
 import type { ScreenRect } from "../src/zotero-adapter";
 
 const viewport = { width: 800, height: 600 }, size = { width: 280, height: 140 };
@@ -88,5 +89,61 @@ describe("selection popup placement avoids native reader controls", () => {
       { left: NaN, top: 1, right: 100, bottom: 100 }
     ]);
     safe(placement, [anchor]); expect(placement.maxWidth).toBe(90); expect(placement.maxHeight).toBe(48);
+  });
+});
+
+describe("stable selection space", () => {
+  const word = { width: 232, height: 580, minWidth: 72, minHeight: 36, preferAbove: true };
+  const dictionary = { ...word, width: 488, minWidth: 220, minHeight: 122 };
+  const pane = { width: 1440, height: 902 };
+  const rock = { left: 278, top: 137, right: 335, bottom: 161 };
+  const picker = { left: 208, top: 181, right: 406, bottom: 247 };
+  const next = { left: 343, top: 133, right: 470, bottom: 161 };
+  const moved = { ...picker, left: 307, right: 505 };
+
+  it.each([word, dictionary])("keeps a $width px panel on its first edge as the picker catches up", size => {
+    const initial = selectionSpace(rock, [rock], [], pane, size, size === word ? 96 : 500);
+    const mounted = selectionSpace(rock, [rock], [picker], pane, size, size === word ? 96 : 500);
+    safe(initial, [rock, picker, moved], pane); safe(mounted, [rock, picker, moved], pane);
+    expect(initial.above).toBe(size === word);
+    expect(canKeepSelectionSpace(initial, rock, pane, [picker])).toBe(true);
+    expect(canKeepSelectionSpace(initial, next, pane, [next, picker])).toBe(true);
+    expect(canKeepSelectionSpace(initial, next, pane, [next, moved])).toBe(true);
+    expect(canKeepSelectionSpace(initial, next, { ...pane, height: pane.height - 34 }, [moved])).toBe(true);
+    expect(canKeepSelectionSpace(initial, next, { width: 360, height: 500 }, [moved])).toBe(false);
+    expect(canKeepSelectionSpace(initial, { ...next, top: 168, bottom: 196 }, pane, [moved])).toBe(false);
+    const covered = rectangle(initial);
+    expect(canKeepSelectionSpace(initial, next, pane, [covered])).toBe(false);
+    const shifted = selectionSpace(next, [next], [covered], pane, size);
+    safe(shifted, [next, covered], pane);
+  });
+
+  it("reserves the narrow reader's toolbar path before it moves from the side to below the line", () => {
+    const narrow = { width: 390, height: 902 };
+    const text = { left: 84, top: 52, right: 99, bottom: 58 };
+    const side = { left: 119, top: 22, right: 317, bottom: 88 };
+    const below = { left: 20, top: 78, right: 218, bottom: 144 };
+    const initial = selectionSpace(text, [text], [side], narrow, dictionary, 500);
+    safe(initial, [text, side, below], narrow);
+    expect(canKeepSelectionSpace(initial, { ...text, left: 100, right: 132 }, narrow, [below])).toBe(true);
+  });
+
+  it("uses a scrollable side region if a tall selection leaves no usable row", () => {
+    const lines = [{ left: 260, top: 15, right: 450, bottom: 580 }];
+    const side = selectionSpace(anchor, lines, [], viewport, word, 96);
+    safe(side, [...lines, anchor]);
+  });
+
+  it("keeps every reserved extent within the pane and clear of the native controls", () => {
+    fc.assert(fc.property(fc.integer({ min: 190, max: 1700 }), fc.integer({ min: 130, max: 1080 }),
+      fc.nat(2000), fc.nat(2000), fc.nat(2000), fc.nat(2000), fc.boolean(),
+      (width, height, x, y, tx, ty, entry) => {
+        const left = x % (width - 40), top = y % (height - 20);
+        const target = { left, top, right: left + 40, bottom: top + 20 };
+        const bar = { left: tx % width, top: ty % height, right: tx % width + 198, bottom: ty % height + 66 };
+        const bounds = { width, height };
+        const result = selectionSpace(target, [target], [bar], bounds, entry ? dictionary : word, entry ? 500 : 96);
+        if (result.fits) safe(result, [target, bar], bounds);
+      }), cases(240));
   });
 });

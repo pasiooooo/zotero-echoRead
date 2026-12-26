@@ -4,6 +4,28 @@
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-27
+
+### 中文
+
+- **划选翻译**　浮窗首次出现时会避开选中的文字和 Zotero 原生工具栏。译文、句子分析和发音状态陆续返回时，内容沿已选定的边缘展开。
+- **连续切词**　按 `[`、`]` 切换单词或短语时，浮窗直接更新内容。同一行有空间时保持原位，换行、跨页或被工具栏挡住时再调整。
+- **本地词典**　连续命中词条时复用词典窗口和样式。快速切词后，上一个词迟到的结果不会覆盖当前词条。没有收录的词仍会收起词典。
+
+[下载 2.0.1 安装包][xpi201] · [使用说明][guide201]
+
+### English
+
+- **Selection translation** — The popup opens clear of the selection and Zotero’s toolbar. Translation, analysis and speech status can arrive separately without switching sides.
+- **Word and phrase navigation** — Press `[` or `]` to update the open popup in place. It stays put on the same line when space allows and adjusts on a new line or page, or if the toolbar gets in the way.
+- **Local dictionaries** — Consecutive lookups reuse the dictionary frame and its styles. Late results cannot replace the current entry, and a missing entry still hides the dictionary.
+
+[Download the 2.0.1 XPI][xpi201] · [User guide][guide201en]
+
+[xpi201]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.1/Zotero-EchoRead-2.0.1.xpi
+[guide201]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.1/README.md#readme-zh
+[guide201en]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.1/README.md#readme-en
+
 ## [2.0.0] - 2026-12-26
 
 ### 中文

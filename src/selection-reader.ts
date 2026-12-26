@@ -41,6 +41,7 @@ export class SelectionReader {
   private dictionary = "";
   private speech: SelectionSpeech;
   private pronunciationRevision = 0;
+  private moving = false;
   private navigation?: { words: WordNavigation; window: Window };
   private shortcuts?: ShortcutMap;
   private gesture?: Window;
@@ -100,7 +101,7 @@ export class SelectionReader {
   private moved = (event: Event) => {
     // PDF/browser auto-scroll is part of the current drag. Read its final range
     // after pointerup instead of cancelling the settling selection timer.
-    if (this.gesture || this.panelGesture) return;
+    if (this.gesture || this.panelGesture || this.moving) return;
     // Zotero can resize the viewer as the toolbar settles after opening a
     // PDF. Keep the current audio if the native selection stayed in place.
     if (event.type === "resize" && this.popup) {
@@ -158,7 +159,7 @@ export class SelectionReader {
     if (this.disposed || !this.options.selected() || this.options.playbackActive() ||
       (!navigation && popup?.selection.kind !== "word") || popup?.selectedText()) return false;
     if (action === "repeat") {
-      if (popup && this.speechEnabled) void this.pronounce(popup.selection, this.revision);
+      if (!this.moving && popup && this.speechEnabled) void this.pronounce(popup.selection, this.revision);
       return true;
     }
     if (action === "stop") return this.dismiss();
@@ -166,14 +167,18 @@ export class SelectionReader {
     const target = navigation.words.step(action === "previous" ? -1 : 1);
     if (!target) return true; // Do not fall through to sentence playback at an edge.
     const adapter = this.adapter;
-    this.dismiss(); this.navigation = navigation;
+    // selectWord may scroll across pages. Invalidate jobs immediately, but
+    // keep the mounted surface and the keyboard cursor until the latest
+    // selection has been resolved (including a burst of bracket presses).
+    this.cancelRead();
+    this.moving = true;
+    this.popup?.cancelLookup();
     const revision = this.revision;
     const current = () => !this.disposed && revision === this.revision && this.options.selected() && !this.options.playbackActive();
     void adapter.selectWord(navigation.window, target, current).then(selection => {
-      if (!current()) return;
-      if (selection) return this.read(navigation.window, revision, selection);
-      this.dismiss();
-    }).catch(() => { if (current()) this.dismiss(); });
+      if (current() && selection) return this.read(navigation.window, revision, selection);
+      if (revision === this.revision) this.dismiss();
+    }).catch(() => { if (revision === this.revision) this.dismiss(); });
     return true;
   }
 
@@ -181,7 +186,11 @@ export class SelectionReader {
     const speechRevision = this.pronunciationRevision;
     try {
       const [adapter, config, language] = await Promise.all([this.options.prepare(), loadConfig(), this.options.language()]);
-      if (this.disposed || revision !== this.revision || !this.options.selected() || !this.windows.has(win)) return;
+      if (this.disposed || revision !== this.revision) return;
+      if (!this.options.selected() || !this.windows.has(win) || this.moving && this.options.playbackActive()) {
+        if (this.moving) this.dismiss();
+        return;
+      }
       const translated = this.enabled && selectionTranslationEnabledForLanguage(config, language);
       this.speechEnabled = config.selectionSpeechEnabled;
       let selection = captured || adapter.selection(win);
@@ -199,12 +208,19 @@ export class SelectionReader {
       const pronounced = this.speechEnabled && !this.options.playbackActive() && selectionSpeechEnabledForText(config, selection.text, language);
       const library = config.selectionDictionaryEnabled && selection.kind === "word"
         && usableDictionary(config.pronunciationDictionary) ? config.pronunciationDictionary : undefined;
-      if (!translated && !pronounced && !library) { this.navigation = undefined; return; }
+      if (!translated && !pronounced && !library) { this.dismiss(); return; }
       this.adapter = adapter;
       this.shortcuts = config.shortcuts;
       this.navigation = navigation;
-      this.popup = new SelectionPopup(selection, () => this.dismiss(), () => this.retry(selection), () => adapter.selectionObstacles(win),
-        pronounced ? { replay: () => { void this.pronounce(selection, revision); } } : undefined, translated);
+      const retry = () => { if (this.revision === revision) this.retry(selection); };
+      const speech = pronounced ? { replay: () => { void this.pronounce(selection, revision); } } : undefined;
+      if (this.moving && this.popup && this.popup.selection.window === win && this.popup.selection.kind === "word") {
+        this.popup.retarget(selection, retry, speech, translated);
+      } else {
+        this.popup?.dispose();
+        this.popup = new SelectionPopup(selection, () => this.dismiss(), retry, () => adapter.selectionObstacles(win), speech, translated);
+      }
+      this.moving = false;
       if (pronounced && speechRevision === this.pronunciationRevision) void this.pronounce(selection, revision, { config, language, adapter });
       if (library) {
         const en = resolveSettingsLanguage(settingsLanguage(config.settingsLanguage), typeof Zotero === "undefined" ? "en-US" : Zotero.locale) === "en-US";
@@ -227,6 +243,7 @@ export class SelectionReader {
       this.start(selection, revision);
     } catch (error) {
       if (revision !== this.revision || this.disposed) return;
+      if (this.moving) { this.dismiss(); return; }
       if (!this.popup) this.navigation = undefined;
       const message = error instanceof Error ? error.message : String(error);
       this.popup?.failed("translation", message);
@@ -330,14 +347,17 @@ export class SelectionReader {
     run("translation");
     if (selection.kind === "paragraph") run("analysis");
   }
-  dismiss(): boolean {
-    const hadSelection = !!(this.popup || this.timer || this.request || this.navigation);
-    this.navigation = undefined;
+  private cancelRead(): void {
     this.revision++;
     if (this.timer) this.timer.window.clearTimeout(this.timer.id);
     this.timer = undefined; this.gesture = undefined; this.panelGesture = undefined;
     this.request?.abort(); this.request = undefined; this.retryFailed = undefined;
     this.speech.stop();
+  }
+  dismiss(): boolean {
+    const hadSelection = !!(this.popup || this.timer || this.request || this.navigation);
+    this.moving = false; this.navigation = undefined;
+    this.cancelRead();
     this.popup?.dispose(); this.popup = undefined;
     return hadSelection;
   }

@@ -121,15 +121,17 @@ function enablePictures(doc: Document, en: boolean) {
 }
 
 function render(frame: HTMLIFrameElement, found: Found, follow: (key: string) => void,
-  resized: () => void, close: () => void, en: boolean, audio?: AudioChoice, wordKey?: (event: KeyboardEvent) => void): Document {
+  resized: () => void, close: () => void, en: boolean, audio?: AudioChoice, wordKey?: (event: KeyboardEvent) => void) {
   // Use the initial blank document, not a srcdoc navigation into a privileged
   // reader. Refuse to mount unless Gecko gave this frame a unique principal.
   const doc = Cu.unwaiveXrays(frame).contentDocument as Document & { nodePrincipal?: { isNullPrincipal?: boolean } };
   if (!doc?.nodePrincipal?.isNullPrincipal || !doc.body || frame.getAttribute("sandbox") !== "") throw new Error("Isolation unavailable");
-  const policy = doc.createElementNS(ns, "meta");
-  policy.setAttribute("http-equiv", "Content-Security-Policy");
-  policy.setAttribute("content", "default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:");
-  doc.head.append(policy);
+  if (!doc.head.querySelector("meta[http-equiv='Content-Security-Policy']")) {
+    const policy = doc.createElementNS(ns, "meta");
+    policy.setAttribute("http-equiv", "Content-Security-Policy");
+    policy.setAttribute("content", "default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:");
+    doc.head.append(policy);
+  }
   const { entry, resources } = found;
   const sounds = new Map<Element, string>();
   function build(part: Part): Node {
@@ -148,12 +150,19 @@ function render(frame: HTMLIFrameElement, found: Found, follow: (key: string) =>
     for (const child of part.children) el.appendChild(build(child));
     return el;
   }
-  for (const css of entryStyles(resources.css, entry.longman)) {
-    const style = doc.createElementNS(ns, "style"); style.textContent = css; doc.head.append(style);
-  }
+  // Keep the sandbox and unchanged sheets (including embedded fonts) alive.
+  // An entry may supply its own CSS, so replace changed sheets and drop extras.
+  const styles = [...doc.head.querySelectorAll("style")], sheets = entryStyles(resources.css, entry.longman);
+  sheets.forEach((css, i) => {
+    const style = styles[i] || doc.createElementNS(ns, "style");
+    if (style.textContent !== css) style.textContent = css;
+    if (!styles[i]) doc.head.append(style);
+  });
+  for (const style of styles.slice(sheets.length)) style.remove();
   const content = doc.createDocumentFragment();
   for (const part of entry.body) content.appendChild(build(part));
-  doc.body.append(content);
+  doc.body.replaceChildren(content);
+  doc.scrollingElement?.scrollTo(0, 0);
   let closePicture: (() => boolean) | undefined;
   if (entry.longman) {
     for (const body of doc.querySelectorAll(".lm5ppbody")) body.classList.add("desktop", "windowsnt", "eudicnt", ...resources.flags);
@@ -162,12 +171,16 @@ function render(frame: HTMLIFrameElement, found: Found, follow: (key: string) =>
     if (audio) enablePhonetics(doc, sounds, audio);
     closePicture = enablePictures(doc, en);
   }
-  doc.addEventListener("keydown", event => {
+  const keydown = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); if (!closePicture?.()) close(); }
     else if (event.isTrusted) wordKey?.(event);
-  });
+  };
+  doc.addEventListener("keydown", keydown);
   doc.addEventListener("toggle", resized, true);
-  return doc;
+  return { doc, unbind: () => {
+    doc.removeEventListener("keydown", keydown);
+    doc.removeEventListener("toggle", resized, true);
+  } };
 }
 
 export class DictionaryView {
@@ -184,9 +197,11 @@ export class DictionaryView {
   private current = "";
   private disposed = false;
   private resize?: ResizeObserver;
+  private unbind?: () => void;
   private fallback = "";
+  private retainedHeight = 0;
   constructor(parent: HTMLElement, before: HTMLElement, private library: PronunciationDictionary, word: string, initial: Found,
-    private layout: () => void, private close: () => void, private en: boolean, private play?: (key: string) => void,
+    private close: () => void, private en: boolean, private play?: (key: string) => void,
     private wordKey?: (event: KeyboardEvent) => void) {
     const doc = parent.ownerDocument;
     this.root = html(doc, "div"); this.root.className = "l4r-word-dictionary";
@@ -200,7 +215,6 @@ export class DictionaryView {
       this.title.setAttribute("aria-expanded", String(open));
       this.root.classList.toggle("l4r-collapsed", !open);
       tools.classList.toggle("l4r-collapsed", !open);
-      this.layout();
     });
     this.title.setAttribute("aria-expanded", "true");
     this.back = button(en ? "Back" : "返回", en ? "Previous entry" : "上一个词条", () => {
@@ -221,11 +235,27 @@ export class DictionaryView {
   }
   private measure = () => {
     if (!this.frame || !this.doc || this.disposed) return;
-    const height = Math.ceil(this.doc.body.getBoundingClientRect().height);
+    const height = Math.max(this.retainedHeight, Math.ceil(this.doc.body.getBoundingClientRect().height));
     if (height && this.frame.style.height !== height + "px") {
-      this.frame.style.height = height + "px"; this.layout();
+      this.frame.style.height = height + "px";
     }
   };
+  cancelLookup() { this.revision++; }
+  pending(word: string) {
+    this.cancelLookup();
+    // Keep the last entry visibly labelled while the disk read is in flight.
+    // It cannot accept actions or contribute to the new selection's copy.
+    // Keep the height already shown while stepping from a large entry to
+    // a short definition. The iframe is still capped by the viewport CSS.
+    this.retainedHeight = Math.min(500, Number.parseFloat(this.frame?.style.height || "") || 0);
+    this.root.inert = this.toolbar.inert = true;
+    this.title.textContent = this.current.split("#")[0] + " → " + word + "…";
+  }
+  replace(word: string, result: Found, play?: (key: string) => void) {
+    this.root.inert = this.toolbar.inert = false;
+    this.history = []; this.play = play;
+    this.show(word, result);
+  }
   private async follow(key: string, back = false) {
     const revision = ++this.revision;
     const result = await lookupDefinition(this.library, key.split("#")[0]);
@@ -241,22 +271,26 @@ export class DictionaryView {
   private show(key: string, result: Found) {
     const [word, anchor] = key.split("#");
     this.current = key; this.back.hidden = !this.history.length; this.chinese.hidden = true;
-    this.clear();
+    this.disconnect();
     this.root.dataset.state = "found";
     this.title.textContent = result.entry.key.toLowerCase() === word.toLowerCase()
       ? result.name : result.name + " · " + word;
-    const frame = html(this.root.ownerDocument, "iframe");
-    frame.setAttribute("sandbox", ""); frame.setAttribute("title", result.entry.key);
-    frame.setAttribute("referrerpolicy", "no-referrer"); this.root.append(frame); this.frame = frame;
+    if (!this.frame) {
+      const frame = this.frame = html(this.root.ownerDocument, "iframe");
+      frame.setAttribute("sandbox", ""); frame.setAttribute("referrerpolicy", "no-referrer");
+      this.root.append(frame);
+    }
+    this.frame.setAttribute("title", result.entry.key);
     try {
-      const doc = this.doc = render(frame, result, link => void this.follow(link),
+      const { doc, unbind } = render(this.frame, result, link => void this.follow(link),
         this.measure, this.close, this.en, this.play && { play: this.play, accent: this.library.accent, en: this.en }, this.wordKey);
+      this.doc = doc; this.unbind = unbind;
       this.message.hidden = true;
       const cn = result.entry.longman && doc.querySelector(".cn_txt");
       this.chinese.hidden = !cn;
       if (cn) {
         const reflect = () => {
-          if (this.doc === doc) this.chinese.setAttribute("aria-pressed", String(!!cn.getBoundingClientRect().height));
+          if (this.unbind === unbind) this.chinese.setAttribute("aria-pressed", String(!!cn.getBoundingClientRect().height));
         };
         reflect(); this.root.ownerDocument.defaultView?.requestAnimationFrame(reflect);
       }
@@ -274,13 +308,15 @@ export class DictionaryView {
       this.root.dataset.state = "text";
       this.message.textContent = this.fallback = result.entry.text;
     }
-    this.layout();
   }
-  copyText() { return this.doc?.body.innerText || this.fallback; }
-  selectedText() { return this.doc?.getSelection()?.toString() || ""; }
-  private clear() {
+  copyText() { return this.root.inert ? "" : this.doc?.body.innerText || this.fallback; }
+  selectedText() { return this.root.inert ? "" : this.doc?.getSelection()?.toString() || ""; }
+  private disconnect() {
     this.resize?.disconnect(); this.resize = undefined;
-    this.doc = undefined; this.frame?.remove(); this.frame = undefined; this.fallback = "";
+    this.unbind?.(); this.unbind = undefined; this.doc = undefined; this.fallback = "";
   }
-  dispose() { this.disposed = true; this.revision++; this.clear(); }
+  private clear() {
+    this.disconnect(); this.frame?.remove(); this.frame = undefined;
+  }
+  dispose() { this.disposed = true; this.revision++; this.clear(); this.toolbar.remove(); this.root.remove(); }
 }

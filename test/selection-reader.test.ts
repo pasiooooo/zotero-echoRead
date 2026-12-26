@@ -13,7 +13,11 @@ vi.mock("../src/settings", () => ({ loadConfig: async () => state.config,
   requireSpeechConfigured: () => { if (!state.config.speechProfiles[0]?.key) throw new Error("speech missing"); } }));
 vi.mock("../src/selection-popup", () => ({ SelectionPopup: class {
   setDictionaryDarkMode = vi.fn(); schedulePlacement = vi.fn(); showDictionary = vi.fn(); translated = vi.fn(); analyzed = vi.fn(); pronunciation = vi.fn(); highlight = vi.fn(); handleKey = () => false; selectedText = () => ""; failed = vi.fn(); retrying = vi.fn(); dispose = vi.fn(); contains = () => false;
-  constructor(readonly selection: ReaderSelection, _close: unknown, readonly retry: () => void, _obstacles: unknown, readonly speech: unknown, readonly translatedEnabled: boolean) { state.popups.push(this); }
+  cancelLookup = vi.fn();
+  retarget = vi.fn((selection: ReaderSelection, retry: () => void, speech: unknown, translatedEnabled: boolean) => {
+    Object.assign(this, { selection, retry, speech, translatedEnabled });
+  });
+  constructor(public selection: ReaderSelection, _close: unknown, public retry: () => void, _obstacles: unknown, public speech: unknown, public translatedEnabled: boolean) { state.popups.push(this); }
 } }));
 import { SelectionReader } from "../src/selection-reader";
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
@@ -52,13 +56,51 @@ describe("word navigation lifecycle", () => {
     const f = navigationFixture(); await f.read();
     expect(f.reader.handleWordShortcut("next")).toBe(true);
     expect(f.reader.handleWordShortcut("next")).toBe(true); await settle();
-    expect(state.popups.map(p => p.selection.text)).toEqual(["We", "risks"]);
+    expect(state.popups).toHaveLength(1);
+    const panel = state.popups[0];
+    expect(panel.retarget).toHaveBeenCalledOnce();
+    expect(panel.selection.text).toBe("risks");
+    expect(panel.dispose).not.toHaveBeenCalled();
     expect(f.reader.handleWordShortcut("previous")).toBe(true); await settle();
     expect(state.popups.at(-1).selection.text).toBe("take into account");
     const calls = vi.mocked(f.providers.speech).mock.calls.length;
     expect(f.reader.handleWordShortcut("repeat")).toBe(true); await settle();
     expect(f.providers.speech).toHaveBeenCalledTimes(calls); expect(f.providers.insight).not.toHaveBeenCalled();
     expect(f.audio.play).toHaveBeenCalledTimes(4);
+    f.reader.dispose();
+  });
+  it("keeps one panel and ignores late translations, errors and retries from the previous word", async () => {
+    const f = navigationFixture(); f.reader.setEnabled(true);
+    let old!: (result: SentenceInsight) => void;
+    f.providers.insight = vi.fn(async sentence => {
+      if (sentence.text === "We") return new Promise<SentenceInsight>(resolve => { old = resolve; });
+      return { translation: sentence.text, glosses: [], contextTruncated: false };
+    });
+    await f.read();
+    const panel = state.popups[0], retry = panel.retry;
+    expect(f.reader.handleWordShortcut("next")).toBe(true); await settle();
+    expect(panel.selection.text).toBe("take into account");
+    old({ translation: "stale", glosses: [], contextTruncated: false }); retry(); await settle();
+    expect(state.popups).toEqual([panel]);
+    expect(panel.translated).toHaveBeenLastCalledWith("take into account", true);
+    expect(panel.translated.mock.calls.flat()).not.toContain("stale");
+    expect(panel.failed).not.toHaveBeenCalled();
+    expect(panel.dispose).not.toHaveBeenCalled();
+    f.reader.dispose();
+    expect(panel.dispose).toHaveBeenCalledOnce();
+  });
+  it("closes an invalid target and cannot resurrect a panel dismissed during a move", async () => {
+    const f = navigationFixture(); await f.read();
+    const panel = state.popups[0];
+    f.selectWord.mockRejectedValueOnce(new Error("reader closed"));
+    expect(f.reader.handleWordShortcut("next")).toBe(true); await settle();
+    expect(panel.dispose).toHaveBeenCalledOnce();
+    expect(f.reader.handleWordShortcut("next")).toBe(false);
+    await f.read();
+    expect(f.reader.handleWordShortcut("next")).toBe(true);
+    expect(f.reader.dismiss()).toBe(true); await settle();
+    expect(state.popups[1].retarget).not.toHaveBeenCalled();
+    expect(state.popups[1].dispose).toHaveBeenCalledOnce();
     f.reader.dispose();
   });
   it("respects a copied panel selection, an in-flight cancellation and continuous playback", async () => {

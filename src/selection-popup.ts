@@ -10,7 +10,7 @@ import type { PronunciationStatus } from "./selection-speech";
 import { isComplete, normalizeSelectionText } from "./selection-model";
 import type { ReaderSelection, ScreenRect } from "./zotero-adapter";
 import { html, iconButton, installStyle, setButtonIcon } from "./ui";
-import { placeSelectionPopup } from "./selection-placement";
+import { canKeepSelectionSpace, selectionSpace, type SelectionSpace } from "./selection-placement";
 import { SELECTION_POPUP_STYLE } from "./selection-popup-style";
 
 const tones: Record<string, string> = {
@@ -48,6 +48,10 @@ export class SelectionPopup {
   private card: HTMLElement;
   private source: HTMLElement;
   private dictionary?: DictionaryView;
+  private lookupRevision = 0;
+  private heading: HTMLElement;
+  private replay?: () => void;
+  private space?: SelectionSpace;
   private dictionaryDarkMode = true;
   private closeButtonRow: HTMLElement;
   private translation: HTMLElement;
@@ -66,7 +70,7 @@ export class SelectionPopup {
   private resizeTargets = new Set<Element>();
   private frame = 0;
   private disposed = false;
-  constructor(readonly selection: ReaderSelection, private close: () => void, retry: () => void,
+  constructor(public selection: ReaderSelection, private close: () => void, private retryAction: () => void,
     private obstacles: () => ScreenRect[] = () => [], speech?: { replay(): void }, translated = true) {
     const doc = selection.window.document;
     installStyle(doc);
@@ -82,7 +86,7 @@ export class SelectionPopup {
     this.marks = html(doc, "div"); this.marks.className = "l4r-selection-marks"; this.marks.setAttribute("aria-hidden", "true"); this.root.append(this.marks);
     this.card = html(doc, "section"); this.card.className = "l4r-selection-popup"; this.card.dataset.kind = selection.kind;
     this.card.setAttribute("role", "region"); this.card.setAttribute("aria-label", `${PLUGIN_NAME} 划词翻译与解析`);
-    const header = this.closeButtonRow = html(doc, "header"), title = html(doc, "span");
+    const header = this.closeButtonRow = html(doc, "header"), title = this.heading = html(doc, "span");
     title.textContent = selection.kind === "word" ? selection.text : "解析"; title.dir = "auto";
     const dismiss = iconButton(doc, "close", "关闭划词翻译", "关闭（Esc）", close); dismiss.classList.add("l4r-selection-close");
     const actions = html(doc, "div"); actions.className = "l4r-selection-actions";
@@ -94,34 +98,85 @@ export class SelectionPopup {
     this.translation = html(doc, "div"); this.translation.className = "l4r-selection-translation"; this.translation.dir = "auto";
     this.translation.setAttribute("aria-live", "polite"); this.translation.setAttribute("aria-busy", "true"); this.translation.textContent = "翻译中…";
     if (!translated) { this.analysis.hidden = true; this.translation.hidden = true; }
-    this.retry = iconButton(doc, "refresh", "重试", "只重试失败的翻译或分析", retry); this.retry.classList.add("l4r-selection-retry"); this.retry.hidden = true;
-    if (speech) {
-      this.speechButton = iconButton(doc, "volume", "朗读选区", "仅朗读选中的文本", speech.replay); this.speechButton.classList.add("l4r-selection-speech-button");
-      this.speechStatus = html(doc, "span"); this.speechStatus.className = "l4r-selection-pronunciation"; this.speechStatus.setAttribute("role", "status");
-      actions.append(this.speechButton); header.append(this.speechStatus);
-    }
+    this.retry = iconButton(doc, "refresh", "重试", "只重试失败的翻译或分析", () => this.retryAction()); this.retry.classList.add("l4r-selection-retry"); this.retry.hidden = true;
     header.prepend(title); actions.append(copy, this.retry, dismiss); header.append(actions);
+    this.bindSpeech(speech);
     this.card.append(header, this.source, this.analysis, this.translation);
     // Keep selection marks and keyboard navigation alive on a dictionary-only
     // miss, but never mount an empty card while the local index is opening.
     if (translated || speech) this.root.append(this.card);
     doc.body.append(this.root);
-    // Start the service requests before the first layout. Measure once before paint,
-    // including any cached translation and pronunciation status already received.
+    // Reserve the safe area once before paint. Cached results can arrive
+    // immediately without exposing intermediate native toolbar geometry.
     if (selection.markSelection) this.highlight([]);
     this.card.style.visibility = "hidden"; this.schedulePlacement(); this.observeGeometry();
   }
+  private bindSpeech(speech?: { replay(): void }): void {
+    this.replay = speech?.replay;
+    if (!speech) {
+      this.speechButton?.remove(); this.speechStatus?.remove();
+      this.speechButton = this.speechStatus = undefined;
+    } else if (!this.speechButton) {
+      const doc = this.root.ownerDocument, actions = this.closeButtonRow.lastElementChild!;
+      this.speechButton = iconButton(doc, "volume", "朗读选区", "仅朗读选中的文本", () => this.replay?.());
+      this.speechButton.classList.add("l4r-selection-speech-button");
+      this.speechStatus = html(doc, "span"); this.speechStatus.className = "l4r-selection-pronunciation";
+      this.speechStatus.setAttribute("role", "status");
+      actions.prepend(this.speechButton); this.closeButtonRow.insertBefore(this.speechStatus, actions);
+    }
+  }
+  cancelLookup(): void {
+    this.lookupRevision++;
+    this.dictionary?.cancelLookup();
+  }
+  retarget(selection: ReaderSelection, retry: () => void, speech: { replay(): void } | undefined, translated: boolean): void {
+    this.cancelLookup();
+    this.selection = selection; this.retryAction = retry; this.retry.hidden = true;
+    this.heading.textContent = this.source.textContent = selection.text;
+    this.analysisCopy = this.translationCopy = this.voiceSource = "";
+    this.diagnosticCopy = {};
+    this.analysis.hidden = this.translation.hidden = !translated;
+    this.translation.setAttribute("aria-busy", "true"); this.translation.textContent = "翻译中…";
+    this.bindSpeech(speech); this.pronunciation("ready");
+    this.highlight([]); this.card.scrollTop = this.translation.scrollTop = 0;
+    if (!this.card.parentNode && (speech || translated)) this.root.append(this.card);
+    if (!this.canStay()) this.schedulePlacement();
+  }
   async showDictionary(library: PronunciationDictionary, en: boolean, play?: (key: string) => void): Promise<void> {
-    if (this.disposed || this.dictionary || this.selection.kind !== "word") return;
-    const result = await lookupDefinition(library, this.selection.text);
-    if (this.disposed || this.dictionary || result.state !== "found") return;
+    if (this.disposed || this.selection.kind !== "word") return;
+    const selection = this.selection, revision = this.lookupRevision;
+    // Reserve width before first paint. Once visible, keep the buttons
+    // anchored through misses. Widen a compact popup only for a real hit.
+    if (!this.space) this.card.dataset.wide = "true";
+    this.dictionary?.pending(selection.text);
+    const result = await lookupDefinition(library, selection.text);
+    if (this.disposed || revision !== this.lookupRevision || selection !== this.selection) return;
+    if (result.state !== "found") {
+      if (!this.space?.fits) delete this.card.dataset.wide;
+      if (this.space && !this.space.fits && (!this.translation.hidden || this.speechButton)) {
+        // A compact translation can still fit where an entry could not.
+        this.schedulePlacement();
+      }
+      if (this.dictionary) {
+        this.dictionary.dispose(); this.dictionary = undefined;
+        delete this.card.dataset.dictionary; this.heading.hidden = false;
+        if (this.translation.hidden && !this.speechButton) {
+          this.card.remove(); this.space = undefined; this.card.style.visibility = "hidden";
+        }
+      }
+      return;
+    }
+    if (this.dictionary) {
+      this.dictionary.replace(selection.text, result, play);
+      return;
+    }
     if (!this.card.parentNode) this.root.append(this.card);
-    this.card.dataset.dictionary = "true";
-    this.dictionary = new DictionaryView(this.card, this.translation, library, this.selection.text, result,
-      this.schedulePlacement, this.close, en, play, this.onWordKey);
+    if (this.space && this.space.maxWidth < Math.min(488, this.selection.window.innerWidth - 24)) this.space = undefined;
+    this.card.dataset.wide = this.card.dataset.dictionary = "true";
+    this.dictionary = new DictionaryView(this.card, this.translation, library, selection.text, result,
+      this.close, en, play, this.onWordKey);
     this.setDictionaryDarkMode(this.dictionaryDarkMode);
-    const heading = this.closeButtonRow.firstElementChild as HTMLElement;
-    heading.hidden = true;
+    this.heading.hidden = true;
     this.closeButtonRow.prepend(this.dictionary.toolbar);
     this.schedulePlacement();
   }
@@ -183,10 +238,6 @@ export class SelectionPopup {
     // Do not invalidate native text selection or measure its geometry again.
     if (this.translation.textContent === text) return;
     this.translation.textContent = text;
-    // An in-memory hit can arrive before the secondary PDF pane's first
-    // animation frame. Place it before exposing the completed translation.
-    if (!this.card.dataset.placement) this.position();
-    else this.schedulePlacement();
   }
   analyzed(result: SelectionAnalysis): void {
     if (this.disposed) return;
@@ -195,7 +246,7 @@ export class SelectionPopup {
     if (result.unavailable) {
       this.analysisCopy = result.unavailable;
       this.source.hidden = this.selection.kind === "word"; this.analysis.textContent = result.unavailable;
-      this.analysis.classList.add("l4r-analysis-notice"); this.position(); return;
+      this.analysis.classList.add("l4r-analysis-notice"); return;
     }
     const describe = (blocks: AnalysisBlock[]): string => blocks.map(block => [
       [block.role, block.text, block.meaning, block.intent, block.relation].filter(Boolean).join(" · "), block.children ? describe(block.children) : ""
@@ -256,7 +307,6 @@ export class SelectionPopup {
     } else render(list, result.blocks);
     this.analysis.append(list);
     if (result.skippedFragments) { const note = html(doc, "div"); note.className = "l4r-analysis-notice"; note.textContent = `已略过 ${result.skippedFragments} 处不完整句子；下方译文和发音仍包含完整选区。`; this.analysis.append(note); this.analysisCopy += "\n" + note.textContent; }
-    this.position();
   }
   pronunciation(status: PronunciationStatus, message?: string): void {
     if (this.disposed || !this.speechButton || !this.speechStatus) return;
@@ -265,10 +315,11 @@ export class SelectionPopup {
     this.speechButton.title = status === "playing" ? "重播选区" : "仅朗读选中的文本";
     const source = this.voiceSource;
     this.speechStatus.textContent = message || ({
-      loading: source ? "准备" + source + "…" : "准备发音…",
+      loading: source ? source + "…" : "准备发音…",
       playing: source || "正在发音", ready: "", error: "发音暂不可用"
     })[status];
-    this.speechStatus.dataset.status = status; this.schedulePlacement();
+    this.speechStatus.title = this.speechStatus.textContent;
+    this.speechStatus.dataset.status = status;
   }
   retrying(part: "translation" | "analysis"): void {
     if (this.disposed) return;
@@ -279,7 +330,6 @@ export class SelectionPopup {
     if (part === "analysis") this.analysisCopy = "";
     else this.translationCopy = "";
     delete this.diagnosticCopy[part];
-    this.position();
   }
   failed(part: "translation" | "analysis", message: string, responseExcerpt?: string): void {
     if (this.disposed) return;
@@ -291,9 +341,9 @@ export class SelectionPopup {
     if (responseExcerpt) {
       const doc = this.root.ownerDocument, details = html(doc, "details"), summary = html(doc, "summary"), response = html(doc, "pre");
       details.className = "l4r-selection-diagnostic"; summary.textContent = "查看模型返回"; response.textContent = responseExcerpt;
-      details.append(summary, response); details.addEventListener("toggle", this.schedulePlacement); target.append(details);
+      details.append(summary, response); target.append(details);
     }
-    target.setAttribute("aria-busy", "false"); this.retry.hidden = false; this.position();
+    target.setAttribute("aria-busy", "false"); this.retry.hidden = false;
   }
   readonly schedulePlacement = (): void => {
     if (!this.disposed && !this.frame) this.frame = this.selection.window.requestAnimationFrame(() => { this.frame = 0; this.position(); });
@@ -307,7 +357,8 @@ export class SelectionPopup {
         const doc = win.document, Observer = (win as any).MutationObserver;
         if (Observer && doc.body) {
           const observer = new Observer((records: MutationRecord[]) => {
-            if (records.some(record => !this.root.contains(record.target))) { this.observeResizes(); this.schedulePlacement(); }
+            if (this.disposed || !records.some(record => this.affectsPlacement(record))) return;
+            this.observeResizes(); this.schedulePlacement();
           });
           const options = { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden", "aria-hidden"] };
           observer.observe(doc.body, typeof Cu === "undefined" ? options : Cu.cloneInto(options, win));
@@ -320,9 +371,17 @@ export class SelectionPopup {
     const Observer = (this.selection.window as any).ResizeObserver;
     if (Observer) { this.resizeObserver = new Observer(this.schedulePlacement); this.observeResizes(); }
   }
+  private affectsPlacement(record: MutationRecord): boolean {
+    const target = record.target as Element;
+    if (this.root.contains(target)) return false;
+    if (record.type === "attributes") return this.resizeTargets.has(target) || target.matches?.(".view-popup");
+    const popup = (node: Node) => node.nodeType === 1 &&
+      ((node as Element).matches(".view-popup") || (node as Element).querySelector(".view-popup"));
+    return [...record.addedNodes, ...record.removedNodes].some(popup);
+  }
   private observeResizes(): void {
     if (!this.resizeObserver || this.disposed) return;
-    const targets = new Set<Element>([this.card]);
+    const targets = new Set<Element>();
     const ancestors = (element: Element | null) => {
       for (let count = 0; element && count < 16; count++, element = element.parentElement) targets.add(element);
     };
@@ -338,35 +397,39 @@ export class SelectionPopup {
     for (const target of targets) if (!this.resizeTargets.has(target)) this.resizeObserver.observe(target);
     this.resizeTargets = targets;
   }
+  private canStay(native: ScreenRect[] = []): boolean {
+    const { window: win, anchor, selectionRects = [] } = this.selection;
+    return !!this.space && canKeepSelectionSpace(this.space, anchor, { width: win.innerWidth, height: win.innerHeight },
+      [...selectionRects, ...native]);
+  }
   private position(): void {
     if (this.disposed || this.card.isConnected === false) return;
-    const win = this.selection.window, word = this.selection.kind === "word";
-    const maxWidth = Math.max(1, Math.min(this.dictionary ? 488 : word ? 320 : 560, win.innerWidth - 24));
-    const maxHeight = Math.max(1, Math.min(win.innerHeight - 24, win.innerHeight * .65, 640));
-    this.card.style.maxWidth = `${maxWidth}px`; this.card.style.maxHeight = `${maxHeight}px`;
+    const { window: win, anchor, selectionRects = [], kind } = this.selection;
+    const word = kind === "word", dictionary = this.card.dataset.wide === "true";
+    const viewport = { width: win.innerWidth, height: win.innerHeight };
     let native: ScreenRect[] = [];
     try { native = this.obstacles(); } catch { /* A closing reader can lose its outer document. */ }
-    const selected = this.selection.selectionRects || [this.selection.anchor];
-    const viewport = { width: win.innerWidth, height: win.innerHeight };
-    for (let pass = 0; pass < 3; pass++) {
-      const box = this.card.getBoundingClientRect();
-      const size = { width: box.width, height: box.height, minWidth: Math.min(box.width, this.dictionary ? 220 : word ? 72 : 160), minHeight: Math.min(box.height, this.dictionary ? 122 : word ? 36 : 64), preferAbove: !!this.dictionary };
-      let placed = placeSelectionPopup(this.selection.anchor, size, viewport, [...native, ...selected]);
-      // A long selection can fill the whole viewport. The native toolbar stays
-      // a hard exclusion; covering earlier selected lines is a last resort.
-      if (!placed.fits) placed = placeSelectionPopup(this.selection.anchor, size, viewport, native);
-      if (!placed.fits) {
-        this.card.style.visibility = "hidden"; this.card.dataset.placement = "blocked";
-        break;
-      }
-      this.card.style.visibility = placed.fits ? "visible" : "hidden";
-      this.card.dataset.placement = placed.fits ? "visible" : "blocked";
-      this.card.style.maxWidth = `${Math.min(maxWidth, placed.maxWidth)}px`;
-      this.card.style.maxHeight = `${Math.min(maxHeight, placed.maxHeight)}px`;
-      this.card.style.left = `${placed.left}px`; this.card.style.top = `${placed.top}px`;
-      const after = this.card.getBoundingClientRect();
-      if (Math.abs(after.width - box.width) < 1 && Math.abs(after.height - box.height) < 1) break;
+    if (this.canStay(native)) return;
+
+    const width = Math.min(word && !dictionary ? 232 : 488, win.innerWidth - 24);
+    const height = Math.min(win.innerHeight - 24, win.innerHeight * .65, 640);
+    const size = { width, height, minWidth: dictionary ? 220 : word ? 72 : 160,
+      minHeight: dictionary ? 122 : word ? 36 : 64, preferAbove: word };
+    const placed = selectionSpace(anchor, selectionRects, native, viewport, size, dictionary ? 500 : word ? 96 : 310);
+    this.space = placed;
+    const { style, dataset } = this.card;
+    if (!placed.fits) {
+      style.visibility = "hidden"; dataset.placement = "blocked";
+      return;
     }
+    // CSS uses the space as a ceiling, never the size of a loading message.
+    // With a bottom anchor a growing entry extends upward, away from the text.
+    style.maxWidth = placed.maxWidth + "px"; style.maxHeight = placed.maxHeight + "px";
+    style.left = placed.left + "px";
+    style.top = placed.above ? "auto" : placed.top + "px";
+    style.bottom = placed.above ? "calc(100% - " + (placed.top + placed.maxHeight) + "px)" : "auto";
+    dataset.edge = placed.above ? "bottom" : "top";
+    dataset.placement = "visible"; style.visibility = "visible";
   }
   dispose(): void {
     this.disposed = true; this.dictionary?.dispose();

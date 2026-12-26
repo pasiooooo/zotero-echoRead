@@ -465,6 +465,37 @@ export async function startup(): Promise<void> {
       && parseFloat(contentWin.getComputedStyle(selectionPopup()!.querySelector('.l4r-selection-translation')).fontSize) <= 13;
     report.selectionPrimaryAvoidsNativeToolbar = nativeToolbarGeometry("primary-word");
     await captureSelection("word");
+    // A keyboard lookup must update the native PDF selection too. Round-trip
+    // to the original range so later copy and geometry tests still use it.
+    const wordCounts = [speechCalls, insightCalls, selectionAnalysisCalls, selectionTranslationCalls].join();
+    const wordPanel = selectionPopup()!, wordHeader = wordPanel.querySelector("header");
+    const initialBox = wordPanel.getBoundingClientRect();
+    let stableFrames = 0;
+    const checkWordFrame = () => {
+      const panel = selectionPopup(), box = panel?.getBoundingClientRect();
+      if (!box || panel !== wordPanel || panel.querySelector("header") !== wordHeader ||
+        contentWin.getComputedStyle(panel).visibility !== "visible" ||
+        Math.abs(box.left - initialBox.left) > 1 || Math.abs(box.top - initialBox.top) > 1 ||
+        Math.abs(box.width - initialBox.width) > 1 || Math.abs(box.height - initialBox.height) > 1) {
+        throw new Error("Keyboard navigation remounted, hid or moved the word panel on the same line");
+      }
+      stableFrames++;
+    };
+    for (const [key, token] of [["]", selectedSentence.tokens[1]], ["[", selectedWord]] as const) {
+      const event = new contentWin.KeyboardEvent("keydown", Cu.cloneInto({ key, bubbles: true, cancelable: true }, contentWin));
+      contentWin.document.body.dispatchEvent(event);
+      checkWordFrame();
+      for (let frame = 0; frame < 5; frame++) {
+        await new Promise<void>(resolve => contentWin.requestAnimationFrame(() => resolve()));
+        checkWordFrame();
+      }
+      await until(() => sourceAdapter.selection()?.text === token.text && selectionPopup()?.dataset.kind === "word"
+        && !!selectionPopup()?.querySelector(".l4r-selection-translation")?.textContent?.includes("[模拟词义] " + token.text),
+      "Word navigation did not update the highlighted text and contextual gloss");
+      checkWordFrame();
+    }
+    report.selectionStableFrames = stableFrames;
+    report.selectionWordNavigation = [speechCalls, insightCalls, selectionAnalysisCalls, selectionTranslationCalls].join() === wordCounts;
     const nativeToolbar = Cu.waiveXrays(reader._iframeWindow).document.querySelector('#reader-ui .split-view > .primary-view .view-popup.selection-popup');
     if (!nativeToolbar) throw new Error("Native primary selection toolbar missing before reflow regression");
     const oldToolbarBox = nativeToolbar.getBoundingClientRect();
@@ -486,17 +517,6 @@ export async function startup(): Promise<void> {
     }
     await until(() => nativeToolbarGeometry("primary-word-restored"), "Zotero EchoRead did not avoid the restored native selection toolbar");
     report.selectionNativeToolbarReflow = forcedToolbarOverlap && movedAfterReflow;
-    // A keyboard lookup must update the native PDF selection too. Round-trip
-    // to the original range so later copy and geometry tests still use it.
-    const wordCounts = [speechCalls, insightCalls, selectionAnalysisCalls, selectionTranslationCalls].join();
-    for (const [key, token] of [["]", selectedSentence.tokens[1]], ["[", selectedWord]] as const) {
-      const event = new contentWin.KeyboardEvent("keydown", Cu.cloneInto({ key, bubbles: true, cancelable: true }, contentWin));
-      contentWin.document.body.dispatchEvent(event);
-      await until(() => sourceAdapter.selection()?.text === token.text && selectionPopup()?.dataset.kind === "word"
-        && !!selectionPopup()?.querySelector(".l4r-selection-translation")?.textContent?.includes("[模拟词义] " + token.text),
-      "Word navigation did not update the highlighted text and contextual gloss");
-    }
-    report.selectionWordNavigation = [speechCalls, insightCalls, selectionAnalysisCalls, selectionTranslationCalls].join() === wordCounts;
     await closeSelectionPopup();
     const referenceText = "Measuring the changes in soil temperature at the garden boundary on summer days is useful for planning the shade plants need.";
     const referenceBlocks = [

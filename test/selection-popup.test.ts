@@ -21,7 +21,7 @@ describe("dictionary visibility", () => {
   const source = { kind: "mdict", index: "/dictionary.mdx", accent: "us" } as const;
   const make = () => Object.assign(Object.create(SelectionPopup.prototype), {
     selection: { kind: "word", text: "qzxcover" }, root: { append: vi.fn() },
-    card: { dataset: {} }, schedulePlacement: vi.fn(), disposed: false,
+    card: { dataset: {}, style: {} }, schedulePlacement: vi.fn(), disposed: false,
   });
   it.each(["missing", "recordings", "unavailable"] as const)("leaves the normal popup untouched for %s", async state => {
     const lookup = vi.spyOn(dictionary, "lookupDefinition").mockResolvedValueOnce({ state });
@@ -37,7 +37,57 @@ describe("dictionary visibility", () => {
       expect(popup.schedulePlacement).not.toHaveBeenCalled();
     } finally { lookup.mockRestore(); }
   });
-  it("ignores a late dictionary hit after moving the selection", async () => {
+  it("holds the painted width through late and consecutive misses without creating a dictionary", async () => {
+    const lookup = vi.spyOn(dictionary, "lookupDefinition").mockResolvedValue({ state: "missing" });
+    try {
+      for (const firstPaintBeforeResult of [false, true]) {
+        const popup = make();
+        const pending = popup.showDictionary(source, false);
+        if (firstPaintBeforeResult) popup.space = { fits: true };
+        await pending;
+        popup.space = { fits: true };
+        const painted = firstPaintBeforeResult ? { wide: "true" } : {};
+        expect(popup.card.dataset).toEqual(painted);
+        for (const text of ["qzxnext", "qzxcover"]) {
+          popup.selection.text = text;
+          const next = popup.showDictionary(source, false);
+          expect(popup.card.dataset).toEqual(painted);
+          await next;
+          expect(popup.card.dataset).toEqual(painted);
+        }
+        expect(popup.dictionary).toBeUndefined();
+        expect(popup.schedulePlacement).not.toHaveBeenCalled();
+      }
+    } finally { lookup.mockRestore(); }
+  });
+  it("invalidates a late entry while reusing the live panel, even for the same spelling", async () => {
+    const lookup = vi.spyOn(dictionary, "lookupDefinition").mockResolvedValueOnce({ state: "found" } as dictionary.LookupResult);
+    try {
+      const popup = make(); popup.lookupRevision = 0;
+      const pending = popup.showDictionary(source, true);
+      popup.cancelLookup();
+      await pending;
+      expect(popup.root.append).not.toHaveBeenCalled();
+      expect(popup.dictionary).toBeUndefined();
+    } finally { lookup.mockRestore(); }
+  });
+  it("removes the previous entry on a miss without removing translation or word navigation", async () => {
+    const lookup = vi.spyOn(dictionary, "lookupDefinition").mockResolvedValue({ state: "missing" });
+    try {
+      for (const translated of [true, false]) {
+        const popup = make(), view = { pending: vi.fn(), dispose: vi.fn() };
+        Object.assign(popup, { dictionary: view, heading: { hidden: true }, translation: { hidden: !translated } });
+        popup.card.remove = vi.fn(); popup.card.dataset.dictionary = "true";
+        await popup.showDictionary(source, true);
+        expect(view.dispose).toHaveBeenCalledOnce(); expect(popup.dictionary).toBeUndefined();
+        expect(popup.heading.hidden).toBe(false);
+        expect(popup.card.dataset.dictionary).toBeUndefined();
+        expect(popup.card.remove).toHaveBeenCalledTimes(translated ? 0 : 1);
+        expect(popup.disposed).toBe(false);
+      }
+    } finally { lookup.mockRestore(); }
+  });
+  it("ignores a late dictionary hit after closing the selection", async () => {
     const lookup = vi.spyOn(dictionary, "lookupDefinition").mockResolvedValueOnce({ state: "found" } as dictionary.LookupResult);
     try {
       const popup = make();
@@ -136,7 +186,8 @@ describe("complete and copyable panel diagnostics", () => {
     popup.failed("analysis", "invalid", "[analysis detail]"); popup.failed("translation", "temporary", "[old translation detail]");
     popup.translated("Recovered translation.");
     popup.translated("Recovered translation.", true);
-    expect(popup.schedulePlacement).toHaveBeenCalledTimes(1);
+    expect(popup.schedulePlacement).not.toHaveBeenCalled();
+    expect(popup.position).not.toHaveBeenCalled();
     expect(popup.copyText()).toContain("[analysis detail]"); expect(popup.copyText()).toContain("Recovered translation.");
     expect(popup.copyText()).not.toContain("[old translation detail]");
   });
@@ -156,8 +207,8 @@ describe("content-sized selection popup placement", () => {
     });
     popup.position();
     expect(style.visibility).toBe("hidden"); expect(dataset.placement).toBe("blocked");
-    expect(Number.parseFloat(style.maxWidth)).toBeGreaterThan(22);
-    expect(Number.parseFloat(style.maxHeight)).toBeGreaterThan(16);
+    expect(card.getBoundingClientRect().width).toBeGreaterThan(22);
+    expect(card.getBoundingClientRect().height).toBeGreaterThan(16);
     obstacles = []; popup.position();
     expect(style.visibility).toBe("visible"); expect(dataset.placement).toBe("visible");
     expect(card.getBoundingClientRect().width).toBeGreaterThanOrEqual(72);
@@ -170,13 +221,15 @@ describe("content-sized selection popup placement", () => {
     const outer = { document: { querySelectorAll: () => popups }, frameElement: null };
     const frame = { ownerDocument: { defaultView: outer }, parentElement: body };
     const content = { document: { querySelectorAll: () => [] }, frameElement: frame };
-    const card = {}, resize = { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+    const card = { className: "l4r-selection-popup" }, resize = { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
     const root = { remove: vi.fn() };
     const popup = Object.assign(Object.create(SelectionPopup.prototype), {
       card, root, selection: { window: content }, disposed: false, frame: 0, observers: [], resizeObserver: resize, resizeTargets: new Set()
     });
     popup.observeResizes();
-    for (const target of [card, toolbar, nativeView, frame, body]) expect(resize.observe).toHaveBeenCalledWith(target);
+    const observed = new Set(resize.observe.mock.calls.map(([target]) => target));
+    for (const target of [toolbar, nativeView, frame, body]) expect(observed.has(target)).toBe(true);
+    expect(observed.has(card)).toBe(false);
     popups = []; popup.observeResizes();
     expect(resize.unobserve).toHaveBeenCalledWith(toolbar);
     expect(resize.unobserve).toHaveBeenCalledWith(nativeView);

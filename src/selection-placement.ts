@@ -65,3 +65,72 @@ export function placeSelectionPopup(anchor: ScreenRect, size: SelectionPopupSize
   }
   return best || fallback;
 }
+
+/** A fixed edge and the space available for content growing away from it.
+ * Translation, analysis, voice status and dictionary data can all arrive in
+ * different frames. None of them should decide which side of the text to use. */
+export interface SelectionSpace extends SelectionPopupPlacement {
+  above: boolean;
+  anchor: ScreenRect;
+}
+
+function sameSelectionLine(a: ScreenRect, b: ScreenRect): boolean {
+  return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= Math.min(height(a), height(b)) * .5;
+}
+
+export function canKeepSelectionSpace(space: SelectionSpace, anchor: ScreenRect, viewport: SelectionPopupViewport,
+  obstacles: ScreenRect[]): boolean {
+  if (!space.fits || !valid(anchor) || !sameSelectionLine(space.anchor, anchor)) return false;
+  // Zotero can reveal or hide a row of controls without moving the PDF.
+  // An unchanged reserved rectangle is still safe in the resized viewport.
+  if (space.left + space.maxWidth > viewport.width - MARGIN + EPSILON ||
+    space.top + space.maxHeight > viewport.height - MARGIN + EPSILON) return false;
+  // Character ink boxes and the PDF's token boxes differ by a few pixels.
+  // Keep the original line as the reference so rounding cannot accumulate.
+  const area = { left: space.left - 2, top: space.top - 2,
+    right: space.left + space.maxWidth + 2, bottom: space.top + space.maxHeight + 2 };
+  return ![anchor, ...obstacles].some(rect => valid(rect) && overlaps(area, rect));
+}
+
+export function selectionSpace(anchor: ScreenRect, selected: ScreenRect[], native: ScreenRect[],
+  viewport: SelectionPopupViewport, size: SelectionPopupSize, preferredHeight = size.height): SelectionSpace {
+  const bounds = { left: MARGIN, top: MARGIN, right: viewport.width - MARGIN, bottom: viewport.height - MARGIN };
+  const lines = [anchor, ...selected].filter(valid);
+  const controls = native.filter(r => valid(r) && overlaps(bounds, r));
+  const start = Math.min(...lines.map(r => r.top)), end = Math.max(...lines.map(r => r.bottom));
+  const cardWidth = Math.min(size.width, width(bounds));
+  const left = clamp(anchor.left, MARGIN, bounds.right - cardWidth);
+  // The native colour picker follows the word horizontally, sometimes one
+  // frame later. Prefer a full row clear of its entire path to a side pocket.
+  let upper = start - GAP, lower = end + GAP;
+  for (const r of controls) {
+    if (r.top < start && r.bottom >= start - 2 * GAP) upper = Math.min(upper, r.top - GAP);
+    if (r.bottom > end && r.top <= end + 3 * GAP) lower = Math.max(lower, r.bottom + GAP);
+  }
+  // The picker can still be entering, or sitting to the side near a corner.
+  // Allow for the default two rows below in that case. The real boxes always
+  // take precedence and the reservation never blocks a tight viewport.
+  if ((upper === start - GAP && lower === end + GAP) || controls.some(r => r.top < end && r.bottom > start)) {
+    const reserve = end + 3 * GAP + Math.max(66, ...controls.filter(r => r.top < end && r.bottom > start).map(height));
+    if (bounds.bottom - reserve >= (size.minHeight ?? 72)) lower = Math.max(lower, reserve);
+  }
+  const band = (above: boolean) => {
+    const available = above ? upper - bounds.top : bounds.bottom - lower;
+    const maxHeight = Math.min(size.height, available);
+    const top = above ? upper - maxHeight : lower;
+    const rect = { left, top, right: left + cardWidth, bottom: top + maxHeight };
+    if (!valid(anchor) || !valid(rect) || !contains(bounds, rect) || cardWidth < (size.minWidth ?? 160)
+      || maxHeight < (size.minHeight ?? 72) || controls.some(r => overlaps(rect, r))) return;
+    return { left, top, maxWidth: cardWidth, maxHeight, above, anchor, fits: true };
+  };
+  const above = band(true), below = band(false);
+  if (above && above.maxHeight >= preferredHeight && size.preferAbove) return above;
+  if (below && below.maxHeight >= preferredHeight) return below;
+  if (above && (!below || above.maxHeight >= below.maxHeight)) return above;
+  if (below) return below;
+  // Very small panes or a multi-line selection can leave only a side region.
+  // Cover earlier selected lines only as a last resort, never native controls.
+  let placed = placeSelectionPopup(anchor, size, viewport, [...controls, ...selected]);
+  if (!placed.fits) placed = placeSelectionPopup(anchor, size, viewport, controls);
+  return { ...placed, above: placed.top + placed.maxHeight <= anchor.top, anchor };
+}

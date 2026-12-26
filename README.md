@@ -1,6 +1,6 @@
 # Zotero EchoRead
 
-[中文](#readme-zh) · [English](#readme-en) · **[下载 2.0.0 / Download XPI][xpi]** · [所有版本 / Releases][releases] · [更新日志 / Changelog](CHANGELOG.md)
+[中文](#readme-zh) · [English](#readme-en) · **[下载 2.0.1 / Download XPI][xpi]** · [所有版本 / Releases][releases] · [更新日志 / Changelog](CHANGELOG.md)
 
 **在 Zotero 里听读 PDF，读到哪一句，就看到哪一句的翻译。**
 
@@ -23,7 +23,7 @@ Listen to a PDF in Zotero and see each sentence’s translation as you hear it.
 
 支持 **Zotero 10.0.7 至 11.x**。请使用能选中文字的 PDF，扫描件需要先有文字层。
 
-1. [下载 Zotero-EchoRead-2.0.0.xpi][xpi]。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」。
+1. [下载 Zotero-EchoRead-2.0.1.xpi][xpi]。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」。
 2. 打开「设置 → Zotero EchoRead」。右上角的「界面语言」可跟随 Zotero，或选择简体中文、English。插件管理器中的描述随之更新，译文语言另设。
 3. 按下表选择需要的功能。使用外部服务前，在「阅读 → 服务发送范围」查看并确认要发送的内容。**只查本地词典无需服务账号或 API Key。**
 
@@ -122,7 +122,7 @@ The screenshots show Zotero 11 with a synthetic PDF and sample translations. Wor
 
 ### Install and upgrade
 
-1. Use **Zotero 10.0.7 through 11.x** and a PDF with selectable text. [Download Zotero-EchoRead-2.0.0.xpi][xpi]. Open Tools → Plugins → gear menu → Install Plugin From File.
+1. Use **Zotero 10.0.7 through 11.x** and a PDF with selectable text. [Download Zotero-EchoRead-2.0.1.xpi][xpi]. Open Tools → Plugins → gear menu → Install Plugin From File.
 2. Open Settings → Zotero EchoRead. **Interface language** controls the settings and the description in the plugin manager. Choose English, Simplified Chinese or Follow Zotero. The translation target is separate. Some reader controls and service messages remain in Chinese.
 3. Choose a workflow below. Before using external services, review **Reading → Data sharing** and opt in. **Offline dictionary lookup needs no account or API key.**
 
@@ -214,7 +214,7 @@ The build writes the XPI, source ZIP and `SHA256SUMS.txt` under `build/` and upd
 
 感谢 [Zotero-OpenReader](https://github.com/xujialiu/Zotero-OpenReader) 的语音服务接入示例，以及 [zotero-ai-sidebar](https://github.com/zhi-11/zotero-ai-sidebar) 的上下文翻译与阅读器交互设计。See the notices for the adapted prompt and analysis layout.
 
-[xpi]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.0/Zotero-EchoRead-2.0.0.xpi
+[xpi]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.1/Zotero-EchoRead-2.0.1.xpi
 [releases]: https://github.com/pasiooooo/zotero-echoRead/releases
 [updates]: https://raw.githubusercontent.com/pasiooooo/zotero-echoRead/main/updates.json
 [bridge]: services/index-bridge/README.md
