@@ -4,6 +4,30 @@
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-27
+
+### 中文
+
+- **划选发音**　选中两个词或更多文字时，词组、句子和段落优先使用所选语音服务和音色。用 `[`、`]` 切到短语或按 `'` 重播也遵循同一规则。
+- **单词本机快读**　原「本机快读」开关只控制单个词。开启时，英文单词先用词典录音，没有录音时用本机语音。关闭后，单词也使用所选语音服务。点击词典音标仍播放对应录音。
+- **本机语音兜底**　选中多个词时，若未授权、未配置语音服务，或服务在播放前失败，会改用本机已安装的对应语言语音。切换或关闭选区会取消旧请求。已经开始播放的内容中断后不会自动从头重读。
+- **发送范围**　已授权并开启划选发音时，即使开启单词本机快读，选中的词组、句子和段落也会发给语音服务。词典内容和录音留在本机。连续听读不变。
+
+[下载 2.0.2 安装包][xpi202] · [使用说明][guide202]
+
+### English
+
+- **Selection speech** — Two or more words use your configured speech provider and voice first. The same rule applies to phrases reached with `[` or `]` and to replay with `'`.
+- **Use a local voice for single words** — This renamed option controls single words only. When enabled, English words use dictionary recordings first and a system voice for missing recordings. Turn it off to use your speech service for single words too. Clicking a phonetic symbol still plays the dictionary recording.
+- **Device fallback** — Multi-word selections use an installed voice when sharing is off, the service is unconfigured or playback fails to start. Switching or closing the selection cancels pending speech. Interrupted audio won’t automatically restart from the beginning.
+- **Data sharing** — With sharing and selection speech enabled, selected phrases, sentences and paragraphs go to the speech provider even when local voice is enabled for single words. Dictionary entries and recordings stay on your device. Continuous reading is unchanged.
+
+[Download the 2.0.2 XPI][xpi202] · [User guide][guide202en]
+
+[xpi202]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.2/Zotero-EchoRead-2.0.2.xpi
+[guide202]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.2/README.md#readme-zh
+[guide202en]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.2/README.md#readme-en
+
 ## [2.0.1] - 2026-12-27
 
 ### 中文

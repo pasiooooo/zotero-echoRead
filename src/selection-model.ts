@@ -168,6 +168,12 @@ export function completeAnalysisSelection(selection: TextSelection): { text: str
     ...(!sentences.length ? { unavailable: "选区中没有完整句子，已略过结构分析。" } : {}) };
 }
 
+/** A short phrase can have a word popup. Count the selected lexical units
+ * instead, keeping hyphenated words and apostrophes together for recordings. */
+export function hasMultipleWords({ text, tokens }: SentenceRef): boolean {
+  return tokens.some((token, index) => index > 0 && !/^[-‐‑'’‘]$/u.test(text.slice(tokens[index - 1].end, token.start)));
+}
+
 /** A pronunciation target carries only selected words and their exact PDF source spans. */
 export function selectionSpeechSentence(selection: TextSelection): SentenceRef {
   const target = normalizeSelectionText(selection.text);

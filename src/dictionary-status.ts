@@ -40,7 +40,7 @@ export function libraryStatus(check: LibraryCheck | undefined, entries: boolean,
   else if (speech) { partial = true; add("未连接 MDD，将用系统语音", "No MDD. Using system speech."); }
   if (!speech && recorded) {
     if (!selectionSpeech) add("划选自动发音未启用", "Speak selected text is off");
-    else add("本机快读未启用", "Use a local voice is off");
+    else add("单词本机快读未启用", "Local voice for single words is off");
   }
   if (!entries && entry) add("查词面板未启用", "Entry panel off");
   if (!applied) return { result: "pending", caption: ["文件已检测，新设置尚未生效。", "Files checked. Changes have not taken effect."] };

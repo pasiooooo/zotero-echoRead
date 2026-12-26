@@ -11,7 +11,7 @@ export async function speakLocally(tracking: SelectionSpeechTracking, language: 
   current: () => boolean, started: () => void): Promise<void> {
   const win = tracking.window as Window & typeof globalThis;
   const engine = win.speechSynthesis;
-  if (!engine || !win.SpeechSynthesisUtterance) throw new Error("当前阅读器不支持本机语音。可在阅读设置中关闭本机快读。");
+  if (!engine || !win.SpeechSynthesisUtterance) throw new Error("当前阅读器不支持本机语音，请检查语音服务设置。");
   const voiceForLanguage = () => {
     const matches = engine.getVoices().filter(v => v.localService === true && languageCode(v.lang) === language);
     return matches.find(v => v.default) || matches[0];
@@ -22,7 +22,7 @@ export async function speakLocally(tracking: SelectionSpeechTracking, language: 
     await delay(75, signal); voice = voiceForLanguage();
   }
   if (!current()) return;
-  if (!voice) throw new Error(`未找到本机 ${language} 语音。请安装对应语音包，或在阅读设置中关闭本机快读。`);
+  if (!voice) throw new Error(`未找到本机 ${language} 语音。请安装对应语音包或检查语音服务设置。`);
   // The queue belongs to this viewer. A prior utterance may still be
   // finishing after cancellation. Never cancel speech started by others.
   for (let i = 0; (engine.speaking || engine.pending) && i < 6 && current(); i++) await delay(25, signal);

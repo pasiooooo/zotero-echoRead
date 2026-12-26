@@ -708,7 +708,10 @@ export async function startup(): Promise<void> {
     if (!retrySentence) throw new Error("Synthetic paragraph has no uncached sentence analysis for retry regression");
     failNextAnalysis = true;
     await dragSourceSelection(sourceAdapter, [retrySentence]);
-    await until(() => !!selectionPopup()?.querySelector('.l4r-selection-analysis')?.textContent?.includes('[模拟分析故障]')
+    // A cached result can arrive before the first placement frame. Wait
+    // for the actual hit target before synthesizing a click or a drag.
+    await until(() => selectionPopup()?.dataset.placement === "visible"
+      && !!selectionPopup()?.querySelector('.l4r-selection-analysis')?.textContent?.includes('[模拟分析故障]')
       && !!selectionPopup()?.querySelector('.l4r-selection-translation')?.textContent?.includes('[模拟译文]')
       && !(selectionPopup()?.querySelector('.l4r-selection-retry') as HTMLElement | undefined)?.hidden, "Mock analysis failure did not retain translation and offer retry");
     const translationBeforeRetry = selectionPopup()!.querySelector('.l4r-selection-translation')!.textContent;
@@ -814,12 +817,49 @@ export async function startup(): Promise<void> {
     report.selectionSpeechIndependentOfTranslation = !!(selectionPopup()?.querySelector('.l4r-selection-translation') as HTMLElement)?.hidden
       && !!(selectionPopup()?.querySelector('.l4r-selection-analysis') as HTMLElement)?.hidden;
     await closeSelectionPopup();
-    speechConfig.selectionTranslationEnabled = true; await saveConfig(speechConfig);
-    failNextSpeech = true;
-    await dragSourceSelection(sourceAdapter, [retrySentence]);
-    await until(() => selectionPopup()?.querySelector('.l4r-selection-pronunciation')?.textContent?.includes('[模拟发音故障]') === true
-      && selectionPopup()?.querySelector('.l4r-selection-translation')?.textContent?.includes('[模拟译文]') === true, "Speech failure did not preserve translation");
-    report.selectionSpeechFailureKeepsTranslation = true;
+    speechConfig.selectionTranslationEnabled = true; speechConfig.selectionLocalSpeech = true; await saveConfig(speechConfig);
+    const pair = selectedSentence.tokens.slice(0, 2);
+    const pairText = selectedSentence.text.slice(pair[0].start, pair[1].end);
+    const beforePair = pronunciationRequests.length;
+    await dragSourceSelection(sourceAdapter, [selectedSentence], pair.map(token => token.id));
+    await until(() => selectionPopup()?.querySelector<HTMLElement>(".l4r-selection-pronunciation")?.dataset.status === "playing",
+      "A two-word selection did not start with the configured provider");
+    report.selectionPhraseUsesProvider = selectionPopup()?.dataset.kind === "word"
+      && pronunciationRequests.length === beforePair + 1 && pronunciationRequests.at(-1)?.text === pairText
+      && pronunciationRequests.at(-1)?.paragraphText === pairText && pronunciationReader.popup.voiceSource === "Fish Audio";
+    await closeSelectionPopup();
+    // Keep the real reader, request, fallback and cancellation paths. Substitute
+    // only the voice environment so the fixture stays silent on every host.
+    const client = pronunciationReader.speech, originalPronounce = client.pronounce;
+    const localRequests: string[] = [];
+    let localStops = 0;
+    const device = {
+      SpeechSynthesisUtterance: class { constructor(public text: string) {} },
+      speechSynthesis: {
+        getVoices: () => [{ localService: true, lang: "en-US" }],
+        speak: (utterance: { text: string; onstart(): void }) => { localRequests.push(utterance.text); utterance.onstart(); },
+        cancel: () => { localStops++; }
+      }
+    };
+    const beforeFailure = pronunciationRequests.length;
+    client.pronounce = (text: string, voice: unknown, update: unknown, tracking: object) =>
+      originalPronounce.call(client, text, voice, update, { ...tracking, window: device });
+    try {
+      failNextSpeech = true;
+      await dragSourceSelection(sourceAdapter, [retrySentence]);
+      await until(() => localRequests.length === 1 && selectionPopup()?.querySelector<HTMLElement>(".l4r-selection-pronunciation")?.dataset.status === "playing"
+        && selectionPopup()?.querySelector(".l4r-selection-translation")?.textContent?.includes("[模拟译文]") === true,
+        "Failed sentence speech did not use the device and preserve translation");
+      report.selectionSpeechFailureKeepsTranslation = pronunciationRequests.length === beforeFailure + 1
+        && pronunciationRequests.at(-1)?.text === retrySentence.text && localRequests[0] === retrySentence.text
+        && pronunciationReader.popup.voiceSource === "本机语音";
+    } finally { client.pronounce = originalPronounce; }
+    singlePointerClick(selectionPopup()!.querySelector<HTMLButtonElement>(".l4r-selection-speech-button")!);
+    await until(() => pronunciationRequests.length === beforeFailure + 2
+      && selectionPopup()?.querySelector<HTMLElement>(".l4r-selection-pronunciation")?.dataset.status === "playing",
+      "Replay did not return to the recovered service");
+    report.selectionReplayUsesProvider = pronunciationReader.popup.voiceSource === "Fish Audio"
+      && localStops === 1 && localRequests.length === 1 && pronunciationRequests.at(-1)?.text === retrySentence.text;
     await closeSelectionPopup();
     await dragSourceSelection(sourceAdapter, selectedParagraph);
     await until(() => selectionPopup()?.querySelector('.l4r-selection-pronunciation')?.getAttribute('data-status') === "playing", "Standalone paragraph pronunciation did not play");
@@ -832,9 +872,11 @@ export async function startup(): Promise<void> {
     "Selection word highlighting did not follow the advancing audio clock");
     report.selectionSpeechHighlightFollowsClock = true;
     await captureSelection("paragraph-pronunciation"); await closeSelectionPopup();
+    speechConfig.selectionLocalSpeech = false; await saveConfig(speechConfig);
     const speechRequestsBeforeReselect = pronunciationRequests.length; holdNextSpeech = true;
     await dragSourceSelection(sourceAdapter, [staleSentence]);
-    await until(() => !!heldSpeech && pronunciationRequests.length > speechRequestsBeforeReselect, "Reselection speech fixture did not start");
+    await until(() => !!heldSpeech && pronunciationRequests.length > speechRequestsBeforeReselect
+      && selectionPopup()?.dataset.placement === "visible", "Reselection speech fixture did not start");
     const replacedSpeech = heldSpeech!;
     // Reselect inside the existing source range, which the popup is positioned to avoid.
     const replacementWord = staleSentence.tokens[0];
@@ -1546,7 +1588,8 @@ export async function startup(): Promise<void> {
     report.passed = report.passed && report.selectionParagraphSentenceUnits && report.selectionParagraphLeftAligned && report.selectionParagraphContinuousUnits
       && report.selectionSpeechDefaultOn && report.selectionSpeechOnlySelectedText && report.selectionSpeechWithoutEngine && report.selectionSpeechRealAudioClock
       && report.selectionSpeechDismissAborts && report.selectionSpeechNoLatePlayback && report.selectionSpeechIndependentOfTranslation
-      && report.selectionSpeechFailureKeepsTranslation && report.selectionWordSpeechErrorLayout && report.selectionHalfSentenceSkipped && report.selectionSpeechBlockedWhilePaused;
+      && report.selectionPhraseUsesProvider && report.selectionSpeechFailureKeepsTranslation && report.selectionReplayUsesProvider
+      && report.selectionWordSpeechErrorLayout && report.selectionHalfSentenceSkipped && report.selectionSpeechBlockedWhilePaused;
     report.passed = report.passed && report.selectionSpeechParagraphExactText && report.selectionSpeechReselectionAborts && report.selectionSpeechBlockedWhilePlaying;
     report.passed = report.passed && report.selectionPanelCopySVG && report.selectionPanelCopiesCompleteContent && report.selectionDiagnosticNotClipped
       && report.selectionErrorCopyIncludesDiagnostic && report.selectionPanelTextDrag && report.selectionPanelKeyboardCopy && report.selectionPanelSelectAll

@@ -10,7 +10,7 @@ import { SelectionService } from "./selection-service";
 import { entryRecording, lookupRecording, usableDictionary } from "./dictionary";
 import { resolveSettingsLanguage, settingsLanguage } from "./preferences-language";
 import { SelectionSpeech } from "./selection-speech";
-import { selectionSpeechSentence } from "./selection-model";
+import { hasMultipleWords, selectionSpeechSentence } from "./selection-model";
 import { WordNavigation } from "./selection-navigation";
 import { shortcutAction } from "./shortcuts";
 import type { ProfileConfig, ShortcutAction, ShortcutMap } from "./types";
@@ -252,38 +252,54 @@ export class SelectionReader {
   }
   private async pronounce(selection: ReaderSelection, revision: number, prepared?: { config: ProfileConfig; language: string; adapter: ZoteroAdapter },
     entry?: { key: string; source: string }): Promise<void> {
+    if (!this.popup || this.disposed || revision !== this.revision) return;
     const popup = this.popup, pronunciationRevision = ++this.pronunciationRevision;
+    // Stop a pending fallback before a replay waits for the latest settings.
+    if (!prepared) this.speech.stop();
     const current = () => !this.disposed && revision === this.revision && pronunciationRevision === this.pronunciationRevision
       && popup === this.popup && this.options.selected() && !this.options.playbackActive();
     try {
       const [config, language] = prepared ? [prepared.config, prepared.language] : await Promise.all([loadConfig(), this.options.language()]);
-      if (!popup || !current() || !selectionSpeechEnabledForText(config, selection.text, language)) return;
+      if (!current() || !selectionSpeechEnabledForText(config, selection.text, language)) return;
       if (entry && (!config.selectionLocalSpeech || !config.selectionDictionaryEnabled ||
         JSON.stringify(config.pronunciationDictionary) !== entry.source)) return;
-      if (config.selectionLocalSpeech && prepared && this.enabled) {
+      const sentence = selectionSpeechSentence(selection);
+      // Explicit dictionary controls play their own recordings, never a
+      // service request for the selected text or the dictionary contents.
+      const multiple = !entry && hasMultipleWords(sentence);
+      let service: Providers | undefined;
+      if (!entry && (multiple || !config.selectionLocalSpeech)) {
+        try {
+          requireSpeechConfigured(config);
+          service = this.options.providerFactory(config, { language, selectionSpeech: true });
+        } catch (error) {
+          if (!multiple) throw error;
+          // No consent, missing credentials, or no usable profile for this language.
+        }
+      }
+      if (!service && prepared && this.enabled) {
         // Starting a system voice can synchronously block the viewer. Let
         // translation submit its request or publish a cache hit first.
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         if (!current()) return;
       }
-      if (!config.selectionLocalSpeech) requireSpeechConfigured(config);
       const adapter = prepared?.adapter || await this.options.prepare();
       if (!current()) return;
-      const sentence = selectionSpeechSentence(selection);
       const localLanguage = selectionTextLanguage(selection.text, language)
         || languageCode(config.speechProfiles.find(p => p.id === config.activeSpeechProfileId)?.defaultLanguage || "") || "en";
       // Open the index alongside the silent device warm-up. Nothing from
       // the dictionary enters the provider, text cache or continuous reader.
       const library = config.pronunciationDictionary;
-      const providers = entry && library
-        ? { localLanguage, recording: entryRecording(library, entry.key), recordingOnly: true }
-        : config.selectionLocalSpeech
-          ? { localLanguage, recording: library ? lookupRecording(library, sentence.text, localLanguage, config.expandDictionaryAudio !== false) : undefined }
-          : this.options.providerFactory(config, { language, selectionSpeech: true });
+      const providers = service ?? {
+        localLanguage, recordingOnly: !!entry,
+        recording: entry && library ? entryRecording(library, entry.key)
+          : !multiple && library ? lookupRecording(library, sentence.text, localLanguage, config.expandDictionaryAudio !== false) : undefined
+      };
       const protocol = config.speechProfiles.find(profile => profile.id === config.activeSpeechProfileId)?.protocol;
-      popup.voiceSource = config.selectionLocalSpeech ? "本机快读" : protocol === "fish" ? "Fish Audio"
+      const deviceLabel = multiple ? "本机语音" : "本机快读";
+      popup.voiceSource = !service ? deviceLabel : protocol === "fish" ? "Fish Audio"
         : protocol === "openai-realtime" ? "Realtime" : protocol === "index" ? "IndexTTS" : "语音服务";
-      const warmup = this.options.beforePronunciation(config.selectionLocalSpeech);
+      const warmup = this.options.beforePronunciation(!service);
       if (warmup) {
         popup.pronunciation("loading");
         await warmup;
@@ -291,7 +307,14 @@ export class SelectionReader {
       }
       await this.speech.pronounce(selection.text, providers, (status, message) => {
         if (current()) popup.pronunciation(status, message);
-      }, { sentence, window: selection.window, recordingStarted: (accent, baseForm) => {
+      }, { sentence, window: selection.window, fallback: multiple && service ? {
+        localLanguage,
+        prepare: () => {
+          popup.voiceSource = deviceLabel;
+          popup.pronunciation("loading");
+          return this.options.beforePronunciation(true);
+        }
+      } : undefined, recordingStarted: (accent, baseForm) => {
         const name = accent === "uk" ? "词典英音" : accent === "us" ? "词典美音" : "词典发音";
         if (current()) popup.voiceSource = baseForm ? name + " · " + baseForm : name;
       }, tokens: ids => {

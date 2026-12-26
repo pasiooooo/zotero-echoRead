@@ -476,18 +476,18 @@ export async function mountPreferences(win: Window, invalidate: (change?: Settin
   translationSelect.addEventListener("change", () => run(() => { const id = translationSelect.value; try { takeTranslation(); config.activeTranslationProfileId = id; renderTranslation(); } finally { translationSelect.value = config.activeTranslationProfileId; } }));
   const privacy = section(readingSection, "privacy", "shield", ["服务发送范围", "Data sharing"]).body;
   const consent = checkbox(privacy, ["允许向所选服务发送内容", "Allow sending content to selected services"], config.consented, "l4r-consent", [
-    "听读会发送句子，关闭本机快读后，划选发音也会发送选区。翻译和分析还可能发送上下文和词表。声音由 AI 生成。",
-    "Speech sends sentences and, with local speech off, selections. Translation and analysis may also send context and vocabulary. Voices are AI-generated."
+    "听读会发送句子。划选发音会发送选中的词组或句子，关闭单词本机快读后也会发送单词。翻译和分析还可能发送上下文和词表。服务语音由 AI 生成。",
+    "Speech services receive sentences and multi-word selections, plus single words when local voice is off. Translation and analysis may also send context and vocabulary. Service voices are AI-generated."
   ]);
   if (!config.consented) showTab(2);
   const selection = section(readingSection, "selection", "selectionTranslate", ["划选与查词", "Selection and dictionary"]).body;
   const selectionSpeech = checkbox(selection, ["仅划选时自动发音", "Speak selected text"], config.selectionSpeechEnabled, "l4r-selection-speech-enabled", [
-    "朗读选中文字。听读或暂停时停用，关闭划词翻译后仍可发音。",
-    "Reads the selection even with translation off. Inactive during playback or pause."
+    "词组、句子和段落优先使用所选语音服务，服务不可用时改用本机语音。连续听读或暂停时停用。",
+    "Phrases, sentences and paragraphs use your speech service first, then a system voice if unavailable. Inactive during continuous playback or pause."
   ]);
-  const localSpeech = checkbox(selection, ["本机快读", "Use a local voice"], config.selectionLocalSpeech, "l4r-selection-local-speech", [
-    "划选英文单词时先查本地词典，未收录或选中整句时使用系统语音。关闭后使用已配置的语音服务。连续听读不受影响。",
-    "Play local recordings for English words, then use the system voice for missing words and longer selections. Turn off to use your speech service. Continuous reading is unchanged."
+  const localSpeech = checkbox(selection, ["单词本机快读", "Use a local voice for single words"], config.selectionLocalSpeech, "l4r-selection-local-speech", [
+    "划选单个英文单词时先播放词典录音，找不到录音时使用本机语音。关闭后单词也用所选语音服务。",
+    "For one English word, play its dictionary recording or use a system voice if missing. Turn off to use your speech service for single words too."
   ]);
   const showEntry = checkbox(selection, ["显示本地词典释义", "Show local dictionary entries"], config.selectionDictionaryEnabled === true,
     "l4r-selection-dictionary", ["开启后可设置词典，在语境翻译上方显示词条。关闭后，本机快读仍可使用已选词典的录音。",

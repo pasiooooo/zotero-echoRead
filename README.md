@@ -1,6 +1,6 @@
 # Zotero EchoRead
 
-[中文](#readme-zh) · [English](#readme-en) · **[下载 2.0.1 / Download XPI][xpi]** · [所有版本 / Releases][releases] · [更新日志 / Changelog](CHANGELOG.md)
+[中文](#readme-zh) · [English](#readme-en) · **[下载 2.0.2 / Download XPI][xpi]** · [所有版本 / Releases][releases] · [更新日志 / Changelog](CHANGELOG.md)
 
 **在 Zotero 里听读 PDF，读到哪一句，就看到哪一句的翻译。**
 
@@ -23,7 +23,7 @@ Listen to a PDF in Zotero and see each sentence’s translation as you hear it.
 
 支持 **Zotero 10.0.7 至 11.x**。请使用能选中文字的 PDF，扫描件需要先有文字层。
 
-1. [下载 Zotero-EchoRead-2.0.1.xpi][xpi]。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」。
+1. [下载 Zotero-EchoRead-2.0.2.xpi][xpi]。在 Zotero 打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」。
 2. 打开「设置 → Zotero EchoRead」。右上角的「界面语言」可跟随 Zotero，或选择简体中文、English。插件管理器中的描述随之更新，译文语言另设。
 3. 按下表选择需要的功能。使用外部服务前，在「阅读 → 服务发送范围」查看并确认要发送的内容。**只查本地词典无需服务账号或 API Key。**
 
@@ -32,9 +32,9 @@ Listen to a PDF in Zotero and see each sentence’s translation as you hear it.
 | 边听边看翻译 | 在「语音」配置服务和音色。在「翻译」填入兼容 OpenAI Chat Completions 的服务地址、密钥与模型，开启「听读时显示上下文翻译与词义」。 |
 | 只听原文 | 配置语音服务，关闭「听读时显示上下文翻译与词义」。 |
 | 看语境释义、句法或段落结构 | 配置翻译服务，开启「翻译 → 鼠标划词翻译与结构分析」。静默查词时关闭「阅读 → 仅划选时自动发音」。 |
-| 离线查词和听发音 | 关闭「鼠标划词翻译与结构分析」，在「阅读 → 划选与查词」打开「显示本地词典释义」并选词典。要听发音，开启「仅划选时自动发音」和「本机快读」。 |
+| 离线查词和听发音 | 在「服务发送范围」取消勾选「允许向所选服务发送内容」，关闭「鼠标划词翻译与结构分析」。在「阅读 → 划选与查词」打开「显示本地词典释义」并选词典。要听发音，开启「仅划选时自动发音」和「单词本机快读」。 |
 
-**从 1.5.2 升级**可直接覆盖安装，原有服务配置保留。2.0 新增的「本机快读」默认开启。若希望划词也用原来的语音服务，在「阅读 → 划选与查词」关闭它即可。连续听读始终使用所选语音服务。旧版若使用占位更新地址，手动安装一次即可切换到[公开更新清单][updates]。
+**从 1.5.2 或 2.0.x 升级**可直接覆盖安装，保留已有配置。自 2.0.2 起，「本机快读」更名为「单词本机快读」，只控制单个词。开启划选发音且已授权时，选中两个词或更多文字会优先使用所选语音服务。连续听读不受影响。旧版若使用占位更新地址，手动安装一次即可切换到[公开更新清单][updates]。
 
 ### 听读与快捷键
 
@@ -67,15 +67,17 @@ Listen to a PDF in Zotero and see each sentence’s translation as you hear it.
 2. 插件优先配对同名 `.mdd`。目录里只有一对 MDX 和 MDD 时，文件名可以不同。也可以通过「配套 MDD」单独指定资源文件。
 3. 查看文件名、样本词条和录音检测结果。选错目录时会保留原词典。更换磁盘文件后点「重新检测」。样本检测通过不代表每个词都有录音。
 
-**查词**　有词条时，它会显示在语境翻译上方。未收录时自动隐藏，翻译和发音按各自设置继续。只开本地查词时，未命中不弹空窗，仍可用 `[` 和 `]` 继续移动。关闭「显示本地词典释义」会收起相关选项，已选词典的录音仍可用于本机快读。
+**查词**　有词条时，它会显示在语境翻译上方。未收录时自动隐藏，翻译和发音按各自设置继续。只开本地查词时，未命中不弹空窗，仍可用 `[` 和 `]` 继续移动。关闭「显示本地词典释义」会收起相关选项，已选词典的录音仍可用于单词本机快读。
 
-**听发音**　划选英文单词时，本机快读先找词典录音。「尝试其他口音和词形」默认开启。若首选美音而词典只收英音，会播放英音。若选中 `studies` 而只有 `study` 的录音，会播放 `study`，并在浮窗标明实际词头和口音。关闭此选项后只按原词匹配录音文件名。没有可用录音或选中多个词时使用系统本地语音，需要安装对应语言的语音包。
+**单个词**　「单词本机快读」默认开启。划选英文单词时，先找词典录音。「尝试其他口音和词形」默认开启。若首选美音而词典只收英音，会播放英音。若选中 `studies` 而只有 `study` 的录音，会播放 `study`，并在浮窗标明实际词头和口音。关闭此选项后只按原词匹配录音文件名。没有可用录音时改用本机语音。关闭「单词本机快读」后，单词也使用所选语音服务。
+
+**词组、句子和段落**　选中 `take into account` 时，即便浮窗把它作为一个短语显示，发音也会使用你配置的语音服务和音色。按 `[`、`]` 切到短语或按 `'` 重播时同样适用。若未授权、未配置服务，或请求、解码在播放前失败，改用本机已安装的对应语言语音。若已开始播放，中断后不会自动从头再读。
 
 <details>
 <summary>词典样式、朗文交互与自备录音</summary>
 
 - 请保留词典附带的样式、字体和图片等本地文件。词条在隔离视图中显示，支持本地词条跳转和返回。「词典自适应深色模式」默认跟随 Zotero，关闭后保留词典原配色。
-- 朗文 LDOCE5++ 支持展开词族、语料、搭配和同义词，切换中文与放大插图。开启划选发音和本机快读后可点击音标。有英美两套录音时，连续点击会从首选口音开始交替播放。
+- 朗文 LDOCE5++ 支持展开词族、语料、搭配和同义词，切换中文与放大插图。开启划选发音和单词本机快读后可点击音标播放词典原音。有英美两套录音时，连续点击会从首选口音开始交替播放。
 - 插件不执行词典自带脚本，也不加载词条中的远程资源。不同版本的样式和交互可能有差异。目前不支持 L2D、BGL。部分受限词典或缺少词头录音的版本可能无法使用。
 - 也可用「选文件夹」连接按小写单词命名的录音，例如 `water.mp3`、`us/water.mp3` 或 `uk/water.ogg`。支持 MP3、OGG、WAV、M4A，单条不超过 1 MiB，能否播放取决于 Zotero 的解码器。
 
@@ -107,8 +109,8 @@ Listen to a PDF in Zotero and see each sentence’s translation as you hear it.
 
 ### 数据与隐私
 
-- 插件在本机保存词典路径和口音偏好，不上传词典正文、样式或录音。离线查词请按上表关闭划词翻译，并关闭自动发音或使用本机快读。
-- 连续听读向语音服务发送当前句及预取的后续句。关闭本机快读后，单独划选发音会把所选文字发给语音服务。服务朗读使用 AI 合成语音。
+- 插件在本机保存词典路径和口音偏好，不上传词典正文、样式或录音。完全离线时，请取消服务发送授权并关闭划词翻译。
+- 授权后，连续听读向语音服务发送当前句及预取的后续句。划选发音只发送选区。即使开启「单词本机快读」，词组、句子和段落也会发给语音服务。关闭此选项还会发送单个词。服务朗读使用 AI 合成语音。
 - 翻译和分析可能发送原文、相邻上下文与词表。整段翻译只发送选区，结构分析和逐句预取可另发请求。关闭浮窗后，已开始的预取仍可能继续。同一文献相同位置的查词和近期重听可复用内存中的结果。外部服务可能按用量收费。
 - 密钥存入本机登录管理器，不可用时会提示仅当前会话有效。分享截图或诊断信息前，请移除文献原文、服务返回和个人信息。
 
@@ -122,7 +124,7 @@ The screenshots show Zotero 11 with a synthetic PDF and sample translations. Wor
 
 ### Install and upgrade
 
-1. Use **Zotero 10.0.7 through 11.x** and a PDF with selectable text. [Download Zotero-EchoRead-2.0.1.xpi][xpi]. Open Tools → Plugins → gear menu → Install Plugin From File.
+1. Use **Zotero 10.0.7 through 11.x** and a PDF with selectable text. [Download Zotero-EchoRead-2.0.2.xpi][xpi]. Open Tools → Plugins → gear menu → Install Plugin From File.
 2. Open Settings → Zotero EchoRead. **Interface language** controls the settings and the description in the plugin manager. Choose English, Simplified Chinese or Follow Zotero. The translation target is separate. Some reader controls and service messages remain in Chinese.
 3. Choose a workflow below. Before using external services, review **Reading → Data sharing** and opt in. **Offline dictionary lookup needs no account or API key.**
 
@@ -131,9 +133,9 @@ The screenshots show Zotero 11 with a synthetic PDF and sample translations. Wor
 | Listen with translations | Choose a provider and voice in **Speech**. In **Translation**, enter a Chat Completions-compatible endpoint, API key and model. Enable **Show translations and word meanings while reading**. |
 | Listen without translation | Configure **Speech** and turn off **Show translations and word meanings while reading**. |
 | Translate and analyze a selection | Configure **Translation** and enable **Translate and analyze selected text**. For silent lookup, turn off **Reading → Speak selected text**. |
-| Look up words offline | Turn off **Translate and analyze selected text**. Enable **Reading → Selection and dictionary → Show local dictionary entries** and select a dictionary. For pronunciation, turn on **Speak selected text** and **Use a local voice**. |
+| Look up words offline | Clear **Allow sending content to selected services** under **Data sharing** and turn off **Translate and analyze selected text**. Enable **Reading → Selection and dictionary → Show local dictionary entries** and select a dictionary. For pronunciation, enable **Speak selected text** and **Use a local voice for single words**. |
 
-**Upgrading from 1.5.2** keeps your profiles. The new **Use a local voice** option is on by default. Turn it off under **Reading → Selection and dictionary** to use your speech provider for selections and replays. Continuous reading always uses the selected speech profile. Older builds with a placeholder update address need one manual installation to switch to the [public update feed][updates].
+**Upgrading from 1.5.2 or 2.0.x** keeps your profiles. In 2.0.2, **Use a local voice** becomes **Use a local voice for single words**. With selection speech and data sharing enabled, two or more words use your selected speech service first. Continuous reading is unchanged. Older builds with a placeholder update address need one manual installation to switch to the [public update feed][updates].
 
 ### Listening and shortcuts
 
@@ -161,13 +163,15 @@ Leave **Preferred phrases** empty for automatic matching. EchoRead uses 14,859 E
 
 **Look up a word.** Entries appear above the contextual translation. A missing entry leaves translation and speech intact. In dictionary-only mode there is no empty popup, and `[` and `]` still work. Turning off **Show local dictionary entries** hides the related controls and keeps your recordings available to the local voice.
 
-**Listen to a word.** With **Use a local voice** enabled, English words use dictionary recordings first. **Try other accents and word forms** is on by default. A British clip can play if you requested American and only British is available. If only `study` has a recording for `studies`, the popup identifies the recorded headword and accent. Turn this option off to match filenames to the selected word only. Missing clips and longer selections use an installed system voice for the language.
+**Single words.** **Use a local voice for single words** is on by default. English words use dictionary recordings first. **Try other accents and word forms** is on by default. A British clip can play if you requested American and only British is available. If only `study` has a recording for `studies`, the popup identifies the recorded headword and accent. Turn this option off to match filenames to the selected word only. Missing clips use a system voice. Turn off **Use a local voice for single words** to use your speech service for single words too.
+
+**Phrases, sentences and paragraphs.** Selecting `take into account` uses your configured service and voice even when it appears as one phrase in the popup. This also applies to `[`, `]` and replay with `'`. If sharing is off, the service is unconfigured, or synthesis or decoding fails before playback, EchoRead uses an installed voice for that language. An interrupted clip won’t restart from the beginning.
 
 <details>
 <summary>Dictionary appearance, Longman features and folders of recordings</summary>
 
 - Keep the dictionary’s styles, fonts and images with the index. An isolated view supports local cross-references and back navigation. **Adapt dictionary to dark mode** follows Zotero by default. Turn it off for the original colors.
-- For LDOCE5++, expand word families, corpus examples, collocations and thesaurus sections, show Chinese or enlarge illustrations. Enable selection speech and local voice to play recordings by clicking the phonetics. Successive clicks alternate available US and UK recordings, starting with your preferred accent.
+- For LDOCE5++, expand word families, corpus examples, collocations and thesaurus sections, show Chinese or enlarge illustrations. Enable **Speak selected text** and **Use a local voice for single words** to play dictionary recordings by clicking the phonetics. Successive clicks alternate available US and UK recordings, starting with your preferred accent.
 - EchoRead does not run dictionary scripts or load remote assets from entries. Other editions may look or behave differently. L2D and BGL are unsupported. Restricted files and editions without headword recordings may have limited functionality.
 - **Folder…** also accepts lowercase audio filenames such as `water.mp3`, `us/water.mp3` and `uk/water.ogg`. MP3, OGG, WAV and M4A are supported up to 1 MiB per recording, subject to Zotero’s decoders.
 
@@ -183,9 +187,9 @@ Leave **Preferred phrases** empty for automatic matching. EchoRead uses 14,859 E
 
 ### Data and privacy
 
-EchoRead stores dictionary paths and your accent preference locally. It does not upload dictionary entries, styles or recordings. For offline lookup, turn off selection translation and either disable selection speech or use a local voice.
+EchoRead stores dictionary paths and your accent preference locally. It does not upload dictionary entries, styles or recordings. For fully offline lookup, turn off data sharing and selection translation.
 
-Speech services receive the current sentence and prefetched sentences for AI narration. Standalone pronunciation sends the selection to the provider only with local speech off. Translation and analysis may send text, nearby context and vocabulary. Paragraph translation sends the selection itself. Analysis and sentence prefetching can make separate requests. Prefetching may continue after a popup closes. Recent lookups in the same context and nearby replays can reuse in-memory results. Provider charges may apply.
+Speech services receive the current sentence and prefetched sentences for AI narration. With sharing enabled, selection speech sends only the selected text. This includes multi-word selections even when local voice is on. Turning that option off also sends single words. Translation and analysis may send text, nearby context and vocabulary. Paragraph translation sends the selection itself. Analysis and sentence prefetching can make separate requests. Prefetching may continue after a popup closes. Recent lookups in the same context and nearby replays can reuse in-memory results. Provider charges may apply.
 
 Keys use the local login manager, with a session-only fallback. Remove document text, model output and personal information before sharing screenshots or diagnostics.
 
@@ -214,7 +218,7 @@ The build writes the XPI, source ZIP and `SHA256SUMS.txt` under `build/` and upd
 
 感谢 [Zotero-OpenReader](https://github.com/xujialiu/Zotero-OpenReader) 的语音服务接入示例，以及 [zotero-ai-sidebar](https://github.com/zhi-11/zotero-ai-sidebar) 的上下文翻译与阅读器交互设计。See the notices for the adapted prompt and analysis layout.
 
-[xpi]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.1/Zotero-EchoRead-2.0.1.xpi
+[xpi]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.2/Zotero-EchoRead-2.0.2.xpi
 [releases]: https://github.com/pasiooooo/zotero-echoRead/releases
 [updates]: https://raw.githubusercontent.com/pasiooooo/zotero-echoRead/main/updates.json
 [bridge]: services/index-bridge/README.md

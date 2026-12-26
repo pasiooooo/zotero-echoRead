@@ -11,7 +11,19 @@ import type { SentenceRef, SpeechClip, Timing, TokenRef } from "./types";
 export type PronunciationStatus = "loading" | "playing" | "ready" | "error";
 const BYTE_LIMIT = 8 * 1024 * 1024;
 export const SELECTION_SPEECH_LIMIT = 4096;
-export interface SelectionSpeechTracking { sentence: SentenceRef; window: Window; tokens(ids: string[]): void; recordingStarted?(accent?: Recording["accent"], baseForm?: string): void }
+interface LocalVoice {
+  localLanguage: string;
+  recording?: Promise<Recording | undefined>;
+  recordingOnly?: boolean;
+  prepare?(): void | Promise<void>;
+}
+export interface SelectionSpeechTracking {
+  sentence: SentenceRef;
+  window: Window;
+  tokens(ids: string[]): void;
+  recordingStarted?(accent?: Recording["accent"], baseForm?: string): void;
+  fallback?: Pick<LocalVoice, "localLanguage" | "prepare">;
+}
 interface CachedClip { clip: SpeechClip; tokens: TokenRef[] }
 
 /** One short selection, without document context, engine prefetch or translation. */
@@ -61,7 +73,7 @@ export class SelectionSpeech {
     }) };
   }
   private remember(key: string, sentence: SentenceRef, clip: SpeechClip): void {
-    if (clip.audio.size > BYTE_LIMIT) return;
+    if (!clip.audio.size || clip.audio.size > BYTE_LIMIT) return;
     this.cacheBytes -= this.cache.get(key)?.clip.audio.size || 0;
     this.cache.delete(key);
     this.cache.set(key, { clip, tokens: sentence.tokens });
@@ -73,7 +85,7 @@ export class SelectionSpeech {
     }
   }
 
-  async pronounce(text: string, providers: Providers | { localLanguage: string; recording?: Promise<Recording | undefined>; recordingOnly?: boolean }, update: (status: PronunciationStatus, message?: string) => void, tracking?: SelectionSpeechTracking): Promise<void> {
+  async pronounce(text: string, providers: Providers | LocalVoice, update: (status: PronunciationStatus, message?: string) => void, tracking?: SelectionSpeechTracking): Promise<void> {
     this.stop();
     if (!this.allowed()) return;
     const source = normalizeSelectionText(text);
@@ -83,33 +95,47 @@ export class SelectionSpeech {
     const revision = this.revision, controller = this.request = new AbortController();
     const current = () => revision === this.revision && !controller.signal.aborted && this.allowed();
     update("loading");
-    if ("localLanguage" in providers) {
+    const local = async (voice: LocalVoice) => {
       try {
         if (!tracking || tracking.sentence.text !== source) throw new Error("无法定位本机发音选区。");
-        let recording = providers.recording && await providers.recording.catch(() => undefined);
+        if (voice.prepare) await voice.prepare();
+        if (!current()) return;
+        let recording = voice.recording && await voice.recording.catch(() => undefined);
         if (!current()) return;
         const started = () => { if (current()) update("playing"); };
         let played = false;
         for (let attempt = 0; recording && current() && attempt < 3; attempt++) {
           played = await playRecording(recording, tracking, () => this.output ||= this.createOutput(),
             controller.signal, current, started);
-          if (played || !current() || providers.recordingOnly || !recording.alternative || attempt === 2) break;
+          if (played || !current() || voice.recordingOnly || !recording.alternative || attempt === 2) break;
           recording = await recording.alternative().catch(() => undefined);
         }
-        if (!played && current() && providers.recordingOnly) throw new Error("无法播放这条词典录音。");
-        if (!played && current()) await speakLocally(tracking, providers.localLanguage, controller.signal, current, started);
+        if (!played && current() && voice.recordingOnly) throw new Error("无法播放这条词典录音。");
+        if (!played && current()) await speakLocally(tracking, voice.localLanguage, controller.signal, current, started);
         if (current()) update("ready");
       } catch (error) {
         if (current()) update("error", error instanceof Error ? error.message : "本机发音失败。");
       }
-      return;
-    }
+    };
+    if ("localLanguage" in providers) return local(providers);
     const key = JSON.stringify([providers.audioScope || "", source]);
     const sentence: SentenceRef = tracking?.sentence.text === source ? { ...tracking.sentence, paragraphText: source, contextComplete: false } : { id: "selection-pronunciation", text: source, paragraphId: "selection-pronunciation",
       paragraphText: source, paragraphStart: 0, contextComplete: false, tokens: [], units: SourceUnits.empty(source.length) };
+    let playing = false, ended = false;
+    let clip: SpeechClip | undefined;
+    const failed = (message: string) => {
+      // The decoder can report both an error event and a rejected play().
+      // Never speak twice, repeat a streamed prefix, or revive a cancelled selection.
+      if (!current() || ended) return;
+      ended = true; this.stopTracking(); this.output?.stop();
+      if (clip && this.cache.get(key)?.clip.audio === clip.audio) {
+        this.cache.delete(key); this.cacheBytes -= clip.audio.size;
+      }
+      if (!playing && tracking?.fallback) return local(tracking.fallback);
+      update("error", message);
+    };
     try {
-      let clip = providers.audioScope ? this.lookup(key, sentence) : undefined;
-      let playing = false, ended = false;
+      clip = providers.audioScope ? this.lookup(key, sentence) : undefined;
       let timings: Timing[] = [];
       const indices = new Map(sentence.tokens.map((token, index) => [token.id, index]));
       const played = (values: Timing[]) => {
@@ -143,15 +169,22 @@ export class SelectionSpeech {
         if (providers.audioScope && (!clip.identity || clip.identity === providers.audioScope)) this.remember(key, sentence, clip);
       }
       if (!current()) return;
+      if (!clip.audio.size && !playing) return failed("语音服务没有返回音频。");
       const output = this.output ||= this.createOutput();
-      output.ended = () => { if (current()) { ended = true; this.stopTracking(); output.stop(); update("ready"); } };
-      output.error = message => { if (current()) { ended = true; this.stopTracking(); output.stop(); update("error", message); } };
-      output.load(clip); output.setRate(1);
+      output.ended = () => {
+        if (!current() || ended) return;
+        if (!playing) { void failed("音频未能开始播放。"); return; }
+        ended = true; this.stopTracking(); output.stop(); update("ready");
+      };
+      output.error = message => { void failed(message); };
+      output.load(clip);
+      if (ended || !current()) return;
+      output.setRate(1);
       await output.play();
       if (current() && !ended) played(clip.timings);
       else if (revision === this.revision) output.stop();
     } catch (error) {
-      if (current()) { this.stopTracking(); this.output?.stop(); update("error", error instanceof Error ? error.message : String(error)); }
+      await failed(error instanceof Error ? error.message : String(error));
     }
   }
   private stopTracking(): void {

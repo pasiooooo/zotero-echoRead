@@ -2,6 +2,7 @@ import { fc, cases } from "./properties";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDocument } from "../src/document";
 import { defaultConfig } from "../src/profiles";
+import { createProviders } from "../src/providers";
 import { clearDictionary } from "../src/dictionary";
 import type { ProfileConfig, SentenceInsight, SpeechClip } from "../src/types";
 import type { AudioOutput, Providers } from "../src/engine";
@@ -10,7 +11,7 @@ import type { ReaderSelection } from "../src/zotero-adapter";
 const state = vi.hoisted(() => ({ config: undefined as unknown as ProfileConfig, popups: [] as any[] }));
 vi.mock("../src/settings", () => ({ loadConfig: async () => state.config,
   requireTranslationConfigured: () => { if (!state.config.translationProfiles[0]?.key) throw new Error("translation missing"); },
-  requireSpeechConfigured: () => { if (!state.config.speechProfiles[0]?.key) throw new Error("speech missing"); } }));
+  requireSpeechConfigured: () => { if (!state.config.consented || !state.config.speechProfiles[0]?.key) throw new Error("speech missing"); } }));
 vi.mock("../src/selection-popup", () => ({ SelectionPopup: class {
   setDictionaryDarkMode = vi.fn(); schedulePlacement = vi.fn(); showDictionary = vi.fn(); translated = vi.fn(); analyzed = vi.fn(); pronunciation = vi.fn(); highlight = vi.fn(); handleKey = () => false; selectedText = () => ""; failed = vi.fn(); retrying = vi.fn(); dispose = vi.fn(); contains = () => false;
   cancelLookup = vi.fn();
@@ -22,7 +23,7 @@ vi.mock("../src/selection-popup", () => ({ SelectionPopup: class {
 import { SelectionReader } from "../src/selection-reader";
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 function fixture(documentLanguage = "en") {
-  state.config = defaultConfig(); state.config.selectionLocalSpeech = false; state.config.speechProfiles[0].key = "test"; state.config.translationProfiles[0].key = "test"; state.popups = [];
+  state.config = defaultConfig(); state.config.consented = true; state.config.selectionLocalSpeech = false; state.config.speechProfiles[0].key = "test"; state.config.translationProfiles[0].key = "test"; state.popups = [];
   let active = false;
   const window = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as Window;
   const selection = { window, text: "word", kind: "word", fragments: [], anchor: { left: 0, right: 1, top: 0, bottom: 1 } } as ReaderSelection;
@@ -52,6 +53,27 @@ describe("word navigation lifecycle", () => {
     f.reader.setEnabled(false);
     return { ...f, selectWord, sentence };
   }
+  it("switches service on and off as brackets enter and leave a phrase with local speech enabled", async () => {
+    const f = navigationFixture(); state.config.selectionLocalSpeech = true;
+    const before = vi.fn(); (f.reader as any).options.beforePronunciation = before;
+    await f.read();
+    const staleReplay = state.popups[0].speech.replay;
+    expect(f.providers.speech).not.toHaveBeenCalled();
+    expect(f.reader.handleWordShortcut("next")).toBe(true); await settle();
+    const panel = state.popups[0];
+    staleReplay(); await settle();
+    expect(vi.mocked(f.providers.speech).mock.calls[0][1].aborted).toBe(false);
+    expect(panel.selection).toMatchObject({ kind: "word", text: "take into account" });
+    expect(panel.voiceSource).toBe("Fish Audio");
+    expect(vi.mocked(f.providers.speech).mock.calls[0][0].text).toBe("take into account");
+    f.reader.handleWordShortcut("repeat"); await settle();
+    expect(f.providers.speech).toHaveBeenCalledOnce(); expect(f.audio.play).toHaveBeenCalledTimes(2);
+    f.reader.handleWordShortcut("next"); await settle();
+    expect(panel.selection.text).toBe("risks"); expect(panel.voiceSource).toBe("本机快读");
+    expect(before.mock.calls.map(args => args[0])).toEqual([true, false, false, true]);
+    expect(f.providers.speech).toHaveBeenCalledOnce(); expect(state.popups).toHaveLength(1);
+    f.reader.dispose();
+  });
   it("only reads the last target after fast navigation and replays it without another lookup", async () => {
     const f = navigationFixture(); await f.read();
     expect(f.reader.handleWordShortcut("next")).toBe(true);
@@ -369,6 +391,152 @@ describe("device-local selection speech", () => {
     vi.stubGlobal("IOUtils", disk);
     return { ...f, disk };
   }
+  it.each([
+    ["take into account", "word"], ["rock   stress", "word"], ["rock,stress", "word"],
+    ["The fault slips.", "sentence"], ["Rocks move. Water flows.", "paragraph"]
+  ] as const)("uses the configured service for %s without touching local recordings", async (text, kind) => {
+    const f = recorded(); state.config.speechProfiles[0].key = "test";
+    Object.assign(f.selection, { text, kind }); await f.read();
+    const expected = text.replace(/\s+/gu, " ");
+    expect(f.providers.speech).toHaveBeenCalledOnce();
+    expect(vi.mocked(f.providers.speech).mock.calls[0][0]).toMatchObject({ text: expected, paragraphText: expected, contextComplete: false });
+    expect(f.engine.speak).not.toHaveBeenCalled(); expect(f.disk.exists).not.toHaveBeenCalled();
+    expect(state.popups[0].voiceSource).toBe("Fish Audio");
+    f.reader.dispose();
+  });
+  it.each(["don't", "rock’s", "well-being", "long‑term", "rock.", "deform-\nation"])("keeps %s on the single-word path", async text => {
+    const f = offline(); state.config.speechProfiles[0].key = "test"; f.selection.text = text;
+    await f.read(); expect(f.providers.speech).not.toHaveBeenCalled(); expect(f.engine.speak).toHaveBeenCalledOnce();
+    f.reader.dispose();
+  });
+  it.each(["missing", "no-consent", "bad-profile"])("uses the device for a phrase with %s, without requesting speech", async mode => {
+    const f = recorded(); f.reader.setEnabled(false); f.selection.text = "no service";
+    if (mode !== "missing") state.config.speechProfiles[0].key = "test";
+    if (mode === "no-consent") state.config.consented = false;
+    if (mode === "bad-profile") f.factory.mockImplementationOnce(() => { throw new Error("Cannot resolve voice"); });
+    await f.read();
+    expect(f.factory).toHaveBeenCalledTimes(Number(mode === "bad-profile"));
+    expect(f.providers.speech).not.toHaveBeenCalled(); expect(f.disk.exists).not.toHaveBeenCalled();
+    expect(f.utterances).toHaveLength(1); expect(f.utterances[0]).toMatchObject({ voice: f.local, text: "no service" });
+    f.reader.dispose();
+  });
+  it.each([true, false])("falls back once on a failed phrase, then retries the service on replay (local=%s)", async enabled => {
+    const f = recorded(); state.config.speechProfiles[0].key = "test"; state.config.selectionLocalSpeech = enabled;
+    f.selection.text = "rock samples";
+    const before = vi.fn(); (f.reader as any).options.beforePronunciation = before;
+    vi.mocked(f.providers.speech).mockRejectedValueOnce(new Error("Service timed out"));
+    await f.read(); const panel = state.popups[0];
+    expect(f.providers.speech).toHaveBeenCalledOnce(); expect(f.disk.exists).not.toHaveBeenCalled();
+    expect(before.mock.calls.map(args => args[0])).toEqual([false, true]);
+    expect(f.utterances).toHaveLength(1); expect(f.utterances[0]).toMatchObject({ voice: f.local, text: f.selection.text });
+    expect(panel.voiceSource).toBe("本机语音");
+    f.utterances[0].onstart(); f.utterances[0].onend(); await settle();
+    expect(panel.pronunciation.mock.calls.map((a: string[]) => a[0])).not.toContain("error");
+    expect(panel.pronunciation).toHaveBeenLastCalledWith("ready", undefined);
+    panel.speech.replay(); await settle();
+    expect(panel.voiceSource).toBe("Fish Audio"); expect(f.providers.speech).toHaveBeenCalledTimes(2);
+    expect(f.engine.speak).toHaveBeenCalledOnce(); expect(f.audio.play).toHaveBeenCalledOnce(); f.reader.dispose();
+  });
+  it("uses the configured Fish model and voice for the phrase alone, recovering on replay after HTTP 401", async () => {
+    const f = recorded(); f.reader.setEnabled(false);
+    const sentence = buildDocument({ content: [{ content: [{ text: "We study rock samples today." }] }] }, "pdf").sentences[0];
+    const text = "rock samples", start = sentence.text.indexOf(text);
+    Object.assign(f.selection, { text, fragments: [{ sentence, start, end: start + text.length }] });
+    Object.assign(state.config.speechProfiles[0], { key: "test", model: "s2.1-pro-free",
+      voices: { en: { voiceId: "configured-voice", repeatVoiceIds: [] } } });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response('data: {"chunk_seq":0,"audio_base64":"AQI="}\n\n'));
+    vi.stubGlobal("fetch", fetcher);
+    (f.reader as any).options.providerFactory = createProviders;
+    try {
+      await f.read();
+      expect(f.utterances).toHaveLength(1); expect(f.utterances[0]).toMatchObject({ text, voice: f.local });
+      f.utterances[0].onend(); await settle();
+      state.popups[0].speech.replay();
+      await vi.waitFor(() => expect(f.audio.play).toHaveBeenCalledOnce());
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      for (const [url, init] of fetcher.mock.calls) {
+        expect(url).toBe("https://api.fish.audio/v1/tts/stream/with-timestamp");
+        expect(new Headers(init?.headers).get("model")).toBe("s2.1-pro-free");
+        expect(JSON.parse(String(init?.body))).toMatchObject({ text, reference_id: "configured-voice", condition_on_previous_chunks: false });
+        expect(String(init?.body)).not.toMatch(/today|study|library/);
+      }
+      expect(f.disk.exists).not.toHaveBeenCalled(); expect(f.engine.speak).toHaveBeenCalledOnce();
+      expect(state.popups[0].voiceSource).toBe("Fish Audio");
+    } finally { f.reader.dispose(); }
+  });
+  it("does not cache a clip that failed decoding, even if the output reports the failure twice", async () => {
+    const f = offline(); f.selection.text = "fault zone"; state.config.speechProfiles[0].key = "test";
+    vi.mocked(f.audio.play).mockImplementationOnce(async () => { f.audio.error("decoder error"); throw new Error("play rejected"); });
+    await f.read();
+    expect(f.utterances).toHaveLength(1);
+    f.utterances[0].onend(); await settle();
+    state.popups[0].speech.replay(); await settle();
+    expect(f.providers.speech).toHaveBeenCalledTimes(2); expect(f.engine.speak).toHaveBeenCalledOnce();
+    f.audio.error("mid-phrase"); await settle();
+    expect(f.engine.speak).toHaveBeenCalledOnce();
+    expect(state.popups[0].pronunciation).toHaveBeenLastCalledWith("error", "mid-phrase");
+    f.reader.dispose();
+  });
+  it.each(["empty", "early-end"])("uses the device when the provider clip is unusable (%s)", async mode => {
+    const f = offline(); f.selection.text = "soil layers"; state.config.speechProfiles[0].key = "test";
+    if (mode === "empty") vi.mocked(f.providers.speech).mockResolvedValueOnce({ audio: new Blob(), timings: [] });
+    else vi.mocked(f.audio.load).mockImplementationOnce(() => f.audio.ended());
+    await f.read();
+    expect(f.audio.play).not.toHaveBeenCalled(); expect(f.engine.speak).toHaveBeenCalledOnce();
+    expect(f.utterances[0]).toMatchObject({ text: "soil layers", voice: f.local });
+    f.utterances[0].onend(); await settle(); state.popups[0].speech.replay(); await settle();
+    expect(f.providers.speech).toHaveBeenCalledTimes(2); expect(f.audio.play).toHaveBeenCalledOnce();
+    f.reader.dispose();
+  });
+  it("never repeats a streamed prefix after a broken connection", async () => {
+    const f = offline(); f.selection.text = "stress drop"; state.config.speechProfiles[0].key = "test";
+    f.providers.streaming = true;
+    f.audio.openStream = events => {
+      events.playing([]);
+      return { started: true, push() {}, pump() {}, alignment() {}, discard() {} };
+    };
+    vi.mocked(f.providers.speech).mockRejectedValueOnce(new Error("Stream stopped"));
+    await f.read();
+    expect(f.engine.speak).not.toHaveBeenCalled();
+    expect(state.popups[0].pronunciation).toHaveBeenLastCalledWith("error", "Stream stopped"); f.reader.dispose();
+  });
+  it.each(["dismiss", "playback", "warmup", "replay"])("cancels a pending fallback on %s", async action => {
+    const f = offline(); f.selection.text = "old phrase"; state.config.speechProfiles[0].key = "test";
+    let fail!: (e: Error) => void;
+    let warm!: () => void;
+    (f.reader as any).options.beforePronunciation = (local: boolean) => local ? new Promise<void>(resolve => { warm = resolve; }) : undefined;
+    vi.mocked(f.providers.speech).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    await f.read(); expect(f.engine.speak).not.toHaveBeenCalled();
+    if (action === "dismiss") f.reader.dismiss();
+    if (action === "playback") f.activate();
+    fail(new Error("stale")); await settle();
+    if (action === "warmup" || action === "replay") {
+      if (action === "warmup") f.reader.dismiss(); else state.popups[0].speech.replay();
+      warm(); await settle();
+    } else expect(warm).toBeUndefined();
+    expect(f.engine.speak).not.toHaveBeenCalled();
+    expect(f.audio.play).toHaveBeenCalledTimes(Number(action === "replay")); f.reader.dispose();
+  });
+  it("keeps excluded languages off and recognizes multiple words without spaces when enabled", async () => {
+    const f = offline(); state.config.speechProfiles[0].key = "test"; f.reader.setEnabled(false);
+    f.selection.text = "我们今天学习英语"; await f.read();
+    expect(f.providers.speech).not.toHaveBeenCalled(); expect(f.engine.speak).not.toHaveBeenCalled();
+    state.config.selectionSpeechExcludedLanguages = []; await f.read();
+    expect(f.providers.speech).toHaveBeenCalledOnce(); expect(f.engine.speak).not.toHaveBeenCalled();
+    f.reader.dispose();
+  });
+  it("does not use a remote system voice when the provider and device are both unavailable", async () => {
+    vi.useFakeTimers(); const f = offline();
+    try {
+      f.engine.getVoices.mockReturnValue([f.remote]); f.selection.text = "deep rocks";
+      state.config.speechProfiles[0].key = "test"; state.config.selectionLocalSpeech = false;
+      vi.mocked(f.providers.speech).mockRejectedValueOnce(new Error("Service unavailable"));
+      await f.read(); await vi.advanceTimersByTimeAsync(650);
+      expect(f.providers.speech).toHaveBeenCalledOnce(); expect(f.engine.speak).not.toHaveBeenCalled();
+      expect(state.popups[0].pronunciation).toHaveBeenLastCalledWith("error", expect.stringContaining("未找到本机 en"));
+    } finally { f.reader.dispose(); vi.useRealTimers(); }
+  });
   it("plays a library hit once without either synthesizer or extra translations", async () => {
     const f = recorded(); await f.read();
     expect(state.popups[0].voiceSource).toBe("词典英音");

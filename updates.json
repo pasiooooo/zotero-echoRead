@@ -3,9 +3,9 @@
     "listening4reading@local": {
       "updates": [
         {
-          "version": "2.0.1",
-          "update_link": "https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.1/Zotero-EchoRead-2.0.1.xpi",
-          "update_hash": "sha256:3d66f1899febd8ee9ce35507bde4b6d635e89e340a005fb580fdfcf0d3b231a2",
+          "version": "2.0.2",
+          "update_link": "https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.2/Zotero-EchoRead-2.0.2.xpi",
+          "update_hash": "sha256:ced795d6af9bfb9c8c8174c31a5d84c80a4847db0fa478d7df19d7b7aa67e8a3",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0.7",
