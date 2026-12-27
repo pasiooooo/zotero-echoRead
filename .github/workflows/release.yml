@@ -29,6 +29,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - run: node scripts/check-public.mjs
       - name: Validate version and extract changelog
         id: notes
         run: |

@@ -53,6 +53,16 @@ Run `node scripts/release.mjs v2.0.2` for the current version. Inspect `build/re
 
 以当前版本为例，运行 `node scripts/release.mjs v2.0.2` 后查看 `build/release-notes.md`，再运行 `npm run check`。英文 **Fixed** 的条目顺序对应回归测试编号，调整时核对测试。增加文件时更新 `scripts/source-files.txt`。写清数据共享和服务收费范围的变化。
 
+## Before committing or publishing
+
+Keep repeatable checks and shareable examples in `docs/`. Use synthetic fixtures in tests. Store private plans, real papers, library exports, profiles, screenshots from personal accounts and raw run logs outside the checkout, even in a private repository. Review images and release attachments by hand.
+
+Run `node scripts/check-public.mjs --staged` to inspect the staged changes, or omit `--staged` to check every tracked file in the index as CI does. To enable the local check on each commit, run `git config --local core.hooksPath .githooks` in a fresh clone. If you already use hooks, integrate the check into your existing hook.
+
+## 提交和发布前
+
+`docs/` 保留可复用的操作和验证步骤，测试优先使用合成数据。私人计划、真实论文、文库导出、用户配置、个人账号截图和原始日志都存放在仓库外。私有仓库采用相同标准。运行 `node scripts/check-public.mjs --staged` 检查已暂存的改动。省略 `--staged` 可检查完整暂存快照。图片、研究语境和发布附件仍需人工复核。
+
 ## References
 
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [GitHub release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)
