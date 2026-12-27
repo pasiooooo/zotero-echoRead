@@ -13,7 +13,8 @@ it("each documented fix and regression scenario has an executable fast-check pro
       version = /^## \[([\d.]+)\]/u.exec(line)?.[1] ?? "";
       fixed = false; ordinal = 0;
     }
-    if (line.startsWith("### ")) fixed = line.trim() === "### Fixed";
+    // Older entries put Fixed at level 3. Bilingual entries nest it under English.
+    if (/^#{3,4} /u.test(line)) fixed = /^#{3,4} Fixed$/u.test(line.trim());
     if (version && fixed && line.startsWith("- ")) fixes.set(version + "/" + ++ordinal, line.slice(2));
   }
   const scenarios = "case-translation-resilience case-figure-labels case-target-sentence case-startup case-toolbar-overflow case-toolbar-wrap case-branding case-popup-layout case-paragraph-priority case-model-highlight case-model-commit case-current-gloss case-ctrl-click case-word-timing case-reader-lifecycle case-early-translation case-buffering case-pronunciation case-request-limits case-source-mapping case-streaming case-language-filter";

@@ -1,28 +1,54 @@
 # Changelog
 
+[Release note guide / 发布说明规范](docs/release-notes.md)
+
+The public update feed starts with 1.5.1. Earlier packages are not distributed in this repository.
+
 1.5.1 起使用公开版更新清单。此前的条目记录早期版本的功能变化，历史附件不随本仓库分发。
+
+[2.0.2]: https://github.com/pasiooooo/zotero-echoRead/releases/tag/v2.0.2
+[2.0.1]: https://github.com/pasiooooo/zotero-echoRead/releases/tag/v2.0.1
+[2.0.0]: https://github.com/pasiooooo/zotero-echoRead/releases/tag/v2.0.0
+[1.5.2]: https://github.com/pasiooooo/zotero-echoRead/releases/tag/v1.5.2
+[1.5.1]: https://github.com/pasiooooo/zotero-echoRead/releases/tag/v1.5.1
 
 ## [Unreleased]
 
 ## [2.0.2] - 2026-12-27
 
-### 中文
-
-- **划选发音**　选中两个词或更多文字时，词组、句子和段落优先使用所选语音服务和音色。用 `[`、`]` 切到短语或按 `'` 重播也遵循同一规则。
-- **单词本机快读**　原「本机快读」开关只控制单个词。开启时，英文单词先用词典录音，没有录音时用本机语音。关闭后，单词也使用所选语音服务。点击词典音标仍播放对应录音。
-- **本机语音兜底**　选中多个词时，若未授权、未配置语音服务，或服务在播放前失败，会改用本机已安装的对应语言语音。切换或关闭选区会取消旧请求。已经开始播放的内容中断后不会自动从头重读。
-- **发送范围**　已授权并开启划选发音时，即使开启单词本机快读，选中的词组、句子和段落也会发给语音服务。词典内容和录音留在本机。连续听读不变。
-
-[下载 2.0.2 安装包][xpi202] · [使用说明][guide202]
-
 ### English
+
+#### Privacy
+
+- **Data sharing** — With sharing and selection speech enabled, selected phrases, sentences and paragraphs go to the speech provider even when local voice is enabled for single words. Dictionary entries and recordings stay on your device. Continuous reading is unchanged.
+
+#### Changed
 
 - **Selection speech** — Two or more words use your configured speech provider and voice first. The same rule applies to phrases reached with `[` or `]` and to replay with `'`.
 - **Use a local voice for single words** — This renamed option controls single words only. When enabled, English words use dictionary recordings first and a system voice for missing recordings. Turn it off to use your speech service for single words too. Clicking a phonetic symbol still plays the dictionary recording.
+
+#### Improved
+
 - **Device fallback** — Multi-word selections use an installed voice when sharing is off, the service is unconfigured or playback fails to start. Switching or closing the selection cancels pending speech. Interrupted audio won’t automatically restart from the beginning.
-- **Data sharing** — With sharing and selection speech enabled, selected phrases, sentences and paragraphs go to the speech provider even when local voice is enabled for single words. Dictionary entries and recordings stay on your device. Continuous reading is unchanged.
 
 [Download the 2.0.2 XPI][xpi202] · [User guide][guide202en]
+
+### 简体中文
+
+#### 隐私
+
+- **发送范围**　已授权并开启划选发音时，即使开启单词本机快读，选中的词组、句子和段落也会发给语音服务。词典内容和录音留在本机。连续听读不变。
+
+#### 变更
+
+- **划选发音**　选中两个词或更多文字时，词组、句子和段落优先使用所选语音服务和音色。用 `[`、`]` 切到短语或按 `'` 重播也遵循同一规则。
+- **单词本机快读**　原「本机快读」开关只控制单个词。开启时，英文单词先用词典录音，没有录音时用本机语音。关闭后，单词也使用所选语音服务。点击词典音标仍播放对应录音。
+
+#### 改进
+
+- **本机语音兜底**　选中多个词时，若未授权、未配置语音服务，或服务在播放前失败，会改用本机已安装的对应语言语音。切换或关闭选区会取消旧请求。已经开始播放的内容中断后不会自动从头重读。
+
+[下载 2.0.2 安装包][xpi202] · [使用说明][guide202]
 
 [xpi202]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.2/Zotero-EchoRead-2.0.2.xpi
 [guide202]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.2/README.md#readme-zh
@@ -30,15 +56,9 @@
 
 ## [2.0.1] - 2026-12-27
 
-### 中文
-
-- **划选翻译**　浮窗首次出现时会避开选中的文字和 Zotero 原生工具栏。译文、句子分析和发音状态陆续返回时，内容沿已选定的边缘展开。
-- **连续切词**　按 `[`、`]` 切换单词或短语时，浮窗直接更新内容。同一行有空间时保持原位，换行、跨页或被工具栏挡住时再调整。
-- **本地词典**　连续命中词条时复用词典窗口和样式。快速切词后，上一个词迟到的结果不会覆盖当前词条。没有收录的词仍会收起词典。
-
-[下载 2.0.1 安装包][xpi201] · [使用说明][guide201]
-
 ### English
+
+#### Improved
 
 - **Selection translation** — The popup opens clear of the selection and Zotero’s toolbar. Translation, analysis and speech status can arrive separately without switching sides.
 - **Word and phrase navigation** — Press `[` or `]` to update the open popup in place. It stays put on the same line when space allows and adjusts on a new line or page, or if the toolbar gets in the way.
@@ -46,27 +66,21 @@
 
 [Download the 2.0.1 XPI][xpi201] · [User guide][guide201en]
 
+### 简体中文
+
+#### 改进
+
+- **划选翻译**　浮窗首次出现时会避开选中的文字和 Zotero 原生工具栏。译文、句子分析和发音状态陆续返回时，内容沿已选定的边缘展开。
+- **连续切词**　按 `[`、`]` 切换单词或短语时，浮窗直接更新内容。同一行有空间时保持原位，换行、跨页或被工具栏挡住时再调整。
+- **本地词典**　连续命中词条时复用词典窗口和样式。快速切词后，上一个词迟到的结果不会覆盖当前词条。没有收录的词仍会收起词典。
+
+[下载 2.0.1 安装包][xpi201] · [使用说明][guide201]
+
 [xpi201]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.1/Zotero-EchoRead-2.0.1.xpi
 [guide201]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.1/README.md#readme-zh
 [guide201en]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.1/README.md#readme-en
 
 ## [2.0.0] - 2026-12-26
-
-### 中文
-
-EchoRead 2.0 可以在朗读 PDF 时同步显示整句译文和短语释义，也可以单独用本地词典查词、听发音。
-
-**[下载 2.0.0 安装包][xpi2]** · [使用说明][guide2] · 支持 Zotero 10.0.7 至 11.x
-
-- **从 1.5.2 升级**　可直接覆盖安装，沿用原有配置。新增的「本机快读」默认开启。如果希望单独划词也使用原来的语音服务，请在「阅读 → 划选与查词」关闭它。连续听读仍用所选语音服务。
-- **连续听读**　开启翻译后，首句、手动跳转和重听会等译文。默认开启「优先流畅播放」，自动续读时音频就绪后最多再等 1.5 秒，迟到的译文只补到仍在读的那一句。关闭后每句都等译文。
-- **短语释义**　在「翻译 → 词义模式」选择「允许按语义组合词组」。无需自填词表，插件可识别 14,859 条 WordNet 英文多词表达、常见词形、学术术语和段内定义的缩写。模型可在同一次翻译中补充短语。自定义短语优先，逐词高亮保留。
-- **划词导航**　选中单词后按 `[`、`]` 前后移动选区，按 `'` 重听。导航跟随词义模式，手动选中的已识别短语也能整组移动。听读和暂停期间仍按句操作。
-- **本地词典**　「显示本地词典释义」默认关闭。开启后选择欧路可导入的 MDict 词典目录或 MDX 文件，检查样本词条和录音。可单独指定配套 MDD。未命中时隐藏词典区域，关闭后收起相关设置，已配置的录音仍可用。
-- **词条显示**　支持本地样式、字体、图片与词条跳转。朗文 LDOCE5++ 支持展开词族、语料、搭配、同义词，切换中文、放大插图和点击音标。配色默认跟随 Zotero，可关闭自适应深色模式。插件不附带词典，不执行词典脚本。
-- **划词发音**　本机快读可用词典录音或按单词命名的音频文件。「尝试其他口音和词形」默认开启，优先查原词的首选口音，再试其他口音与原形，最后用系统语音。浮窗标明实际发音来源。预热音频输出，减少闲置后首音截断或整词无声。
-- **响应与稳定性**　优先显示短句译文，复用相同语境的查词结果和近期音频，提前加载下一句。Fish Audio 在支持时可边接收边播放。改进流式响应解析、遗漏词义的对齐和短暂故障重试，保留已经得到的译文。
-- **设置**　修改后自动保存。当前设置页按 `Ctrl+Z` 撤销，`Ctrl+Shift+Z` 或 `Ctrl+Y` 重做。最多保留 30 步，关闭后清空，密钥不进入历史。题头改为「界面语言」。
 
 ### English
 
@@ -74,15 +88,53 @@ EchoRead 2.0 shows the translation of the sentence you hear and the meaning of t
 
 **[Download the 2.0.0 XPI][xpi2]** · [User guide][guide2en] · Zotero 10.0.7 through 11.x
 
+#### Upgrade Notes
+
 - **Upgrading from 1.5.2** — Install over the existing add-on to keep your profiles. **Use a local voice** starts on. Turn it off in **Reading → Selection and dictionary** to keep using your speech service for selections. Continuous reading keeps its configured voice.
+
+#### Changed
+
 - **Continuous reading** — The first sentence, jumps and replays wait for translation when enabled. With **Prioritize smooth playback** on by default, ready audio waits up to 1.5 seconds on automatic advance. A late translation appears only while its sentence is current. Turn this off to wait every time.
+- **Settings** — Changes save automatically. Use `Ctrl+Z` to undo and `Ctrl+Shift+Z` or `Ctrl+Y` to redo up to 30 changes. History closes with the pane and excludes keys. The header now reads **Interface language**.
+
+#### Added
+
 - **Phrase meanings** — Choose **Translation → Word meanings → Allow meaningful phrases**. EchoRead recognizes 14,859 English WordNet expressions, inflections, technical terms and initialisms defined in the paragraph. The model can add phrases in the same request. A custom list is optional and takes priority. Timed words stay individually highlighted.
 - **Selection shortcuts** — Press `[` or `]` to move and `'` to replay. Navigation follows **Word meanings** or a recognized phrase you selected by hand. During playback and pauses the keys still operate on sentences.
 - **Local dictionaries** — Enable **Show local dictionary entries** to select an Eudic-compatible MDict folder or MDX file, check sample entries and recordings, or attach an MDD. Missing entries leave no empty panel. Turning the option off hides its controls and keeps recordings available.
 - **Entry display** — Read entries with local styles, fonts, images and cross-references. LDOCE5++ supports word families, corpus examples, collocations, thesaurus sections, Chinese text, image zoom and clickable phonetics. Entries follow Zotero’s dark mode by default. EchoRead ships without dictionaries and does not run their scripts.
 - **Pronunciation** — Play dictionary audio or files named after words. **Try other accents and word forms** starts on. EchoRead tries the selected word in the preferred accent, then other accents and base forms before using the system voice. The popup identifies the source. Warming the audio output helps prevent clipped or silent starts.
+
+#### Improved
+
 - **Responsiveness** — Short selections show translations first. Recent lookups and audio can be reused, the next clip is preloaded and Fish Audio can stream on supported systems. Improved handling of fragmented responses, missing word meanings and transient errors preserves available translations.
-- **Settings** — Changes save automatically. Use `Ctrl+Z` to undo and `Ctrl+Shift+Z` or `Ctrl+Y` to redo up to 30 changes. History closes with the pane and excludes keys. The header now reads **Interface language**.
+
+### 简体中文
+
+EchoRead 2.0 可以在朗读 PDF 时同步显示整句译文和短语释义，也可以单独用本地词典查词、听发音。
+
+**[下载 2.0.0 安装包][xpi2]** · [使用说明][guide2] · 支持 Zotero 10.0.7 至 11.x
+
+#### 升级说明
+
+- **从 1.5.2 升级**　可直接覆盖安装，沿用原有配置。新增的「本机快读」默认开启。如果希望单独划词也使用原来的语音服务，请在「阅读 → 划选与查词」关闭它。连续听读仍用所选语音服务。
+
+#### 变更
+
+- **连续听读**　开启翻译后，首句、手动跳转和重听会等译文。默认开启「优先流畅播放」，自动续读时音频就绪后最多再等 1.5 秒，迟到的译文只补到仍在读的那一句。关闭后每句都等译文。
+- **设置**　修改后自动保存。当前设置页按 `Ctrl+Z` 撤销，`Ctrl+Shift+Z` 或 `Ctrl+Y` 重做。最多保留 30 步，关闭后清空，密钥不进入历史。题头改为「界面语言」。
+
+#### 新增
+
+- **短语释义**　在「翻译 → 词义模式」选择「允许按语义组合词组」。无需自填词表，插件可识别 14,859 条 WordNet 英文多词表达、常见词形、学术术语和段内定义的缩写。模型可在同一次翻译中补充短语。自定义短语优先，逐词高亮保留。
+- **划词导航**　选中单词后按 `[`、`]` 前后移动选区，按 `'` 重听。导航跟随词义模式，手动选中的已识别短语也能整组移动。听读和暂停期间仍按句操作。
+- **本地词典**　「显示本地词典释义」默认关闭。开启后选择欧路可导入的 MDict 词典目录或 MDX 文件，检查样本词条和录音。可单独指定配套 MDD。未命中时隐藏词典区域，关闭后收起相关设置，已配置的录音仍可用。
+- **词条显示**　支持本地样式、字体、图片与词条跳转。朗文 LDOCE5++ 支持展开词族、语料、搭配、同义词，切换中文、放大插图和点击音标。配色默认跟随 Zotero，可关闭自适应深色模式。插件不附带词典，不执行词典脚本。
+- **划词发音**　本机快读可用词典录音或按单词命名的音频文件。「尝试其他口音和词形」默认开启，优先查原词的首选口音，再试其他口音与原形，最后用系统语音。浮窗标明实际发音来源。预热音频输出，减少闲置后首音截断或整词无声。
+
+#### 改进
+
+- **响应与稳定性**　优先显示短句译文，复用相同语境的查词结果和近期音频，提前加载下一句。Fish Audio 在支持时可边接收边播放。改进流式响应解析、遗漏词义的对齐和短暂故障重试，保留已经得到的译文。
 
 [xpi2]: https://github.com/pasiooooo/zotero-echoRead/releases/download/v2.0.0/Zotero-EchoRead-2.0.0.xpi
 [guide2]: https://github.com/pasiooooo/zotero-echoRead/blob/v2.0.0/README.md#readme-zh
@@ -90,22 +142,55 @@ EchoRead 2.0 shows the translation of the sentence you hear and the meaning of t
 
 ## [1.5.2] - 2026-12-26
 
-### Fixed
+### English
 
-- 插件管理器里的 EchoRead 描述跟随已保存的设置语言。可选简体中文、English 或跟随 Zotero。保存后立即更新已打开的插件管理器，无需重启。
-- 调整书本声波图标的大小和设置页题头的间距，与 Quick Switcher 和 Suppl 对齐。题头和插件描述突出逐句朗读 PDF 时同步显示译文的功能。
-- The plugin manager now shows EchoRead’s description in the saved settings language. Choose English, Simplified Chinese or Follow Zotero. Saving updates an open plugin manager immediately.
-- Adjusted the icon and settings header to match Quick Switcher and Suppl. The new wording highlights synchronized translations during PDF narration.
+#### Fixed
 
-## [1.5.1]
+- The plugin description follows the language saved in EchoRead settings. Choose English, Simplified Chinese or Follow Zotero.
+- The book and waveform icon and the spacing in the settings header now match Quick Switcher and Suppl.
+- Saving a language change refreshes the open plugin manager immediately, including the details view.
+- The settings header and plugin summary now describe how translations follow each sentence during playback.
 
-### Changed
+### 简体中文
 
-- 更新书本声波图标和设置页，使用分组列表、分段标签和开关。设置可跟随 Zotero 或切换中英文，服务发送范围移到阅读页顶部，快捷键输入框允许 Tab 移出。
-- 支持 Zotero 10.0.7 至 11.x，改进设置面板加载、凭据读取和 PDF 阅读器交互。
-- 修正部分划词发音失败、长错误提示挤占单词标题的问题。选择简体中文为目标语言时，对译文和释义中的常见繁体字词做转换。
-- 公开版使用 GitHub 更新清单。旧安装包使用占位地址，请先手动安装一次新版 XPI。插件 ID 保持不变。
-- Introduces a new icon and grouped settings in English and Simplified Chinese. Adds Zotero 11 support, improves settings and selection playback, and normalizes common Traditional forms for Simplified Chinese output. Install this XPI once by hand to switch to the new update feed.
+#### 修复
+
+- 插件管理器中的介绍跟随 EchoRead 保存的界面语言，可选 English、简体中文或跟随 Zotero。
+- 调整书本声波图标大小和设置页题头间距，与 Quick Switcher 和 Suppl 对齐。
+- 保存语言设置后，已打开的插件列表和详情立即刷新，无需重启。
+- 设置页题头与插件简介突出逐句朗读 PDF 时同步显示译文的功能。
+
+## [1.5.1] - 2026-12-26
+
+### English
+
+#### Upgrade Notes
+
+- **Install the XPI manually once** to switch from the placeholder update address to the public GitHub update feed. Your add-on ID stays the same. This release supports Zotero 10.0.7 through 11.x.
+
+#### Changed
+
+- The new settings page groups related options and puts data sharing at the top of Reading. Choose English, Simplified Chinese or Follow Zotero. Press Tab to leave a shortcut field.
+
+#### Improved
+
+- Updated the book and waveform icon, improved settings loading and credential access, and made selection speech more reliable. Long errors leave room for the selected word.
+- When the target language is Simplified Chinese, translations and definitions convert common Traditional Chinese forms.
+
+### 简体中文
+
+#### 升级说明
+
+- 旧包使用占位更新地址，**请先手动安装一次新版 XPI**，此后使用 GitHub 公开更新清单。插件 ID 不变。支持 Zotero 10.0.7 至 11.x。
+
+#### 变更
+
+- 新版设置页采用分组列表和分段标签，服务发送范围移至「阅读」页顶部。语言可跟随 Zotero 或切换中英文，按 Tab 可移出快捷键输入框。
+
+#### 改进
+
+- 更新书本声波图标，改进设置加载、凭据读取及阅读器交互。减少划选发音失败，避免长错误提示挤占单词标题。
+- 选择简体中文为目标语言时，译文和释义会转换常见繁体字词。
 
 ## [1.5.0] - 2026-12-22
 

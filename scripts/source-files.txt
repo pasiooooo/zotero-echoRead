@@ -14,10 +14,14 @@ addon/content/preferences.css
 addon/content/preferences.js
 addon/content/preferences.xhtml
 addon/manifest.json
+docs/README.zh-CN.md
 docs/demo/listening-dark.png
 docs/demo/listening-light.png
 docs/demo/selection-paragraph.png
 docs/demo/selection-sentence.png
+docs/release-notes.md
+docs/usage.md
+docs/usage.zh-CN.md
 package-lock.json
 package.json
 scripts/bench.mjs

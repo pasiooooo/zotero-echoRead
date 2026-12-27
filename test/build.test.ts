@@ -91,7 +91,17 @@ describe("installable independent add-on", () => {
     expect(source.getEntries().map((e: { entryName: string }) => e.entryName).sort()).toEqual(files);
     expect(files).toContain("updates.json");
     expect(files).toContain("test/fixtures/selection-replies.ts");
-    expect(files.filter(f => /^(tasks\/|docs\/(?!demo\/)|build\/)|\.(log|pdf|sqlite|xpi|zip|pem|key)$/iu.test(f))).toEqual([]);
+    expect(files.filter(f => /^(tasks\/|build\/)|\.(log|pdf|sqlite|xpi|zip|pem|key)$/iu.test(f))).toEqual([]);
+    expect(files.filter(f => /^docs\//iu.test(f))).toEqual([
+      "docs/README.zh-CN.md",
+      "docs/demo/listening-dark.png",
+      "docs/demo/listening-light.png",
+      "docs/demo/selection-paragraph.png",
+      "docs/demo/selection-sentence.png",
+      "docs/release-notes.md",
+      "docs/usage.md",
+      "docs/usage.zh-CN.md",
+    ]);
     for (const file of files) {
       expect(source.readFile(file).equals(readFileSync(file)), file).toBe(true);
     }
